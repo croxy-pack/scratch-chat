@@ -102,8 +102,8 @@ function updateMediaPermissionControls() {
   allowViewerVideos.disabled = !isAdmin;
 
   const allowedTypes = [];
-  if (isAdmin || mediaPostingPermissions.image) allowedTypes.push("image/*");
-  if (isAdmin || mediaPostingPermissions.video) allowedTypes.push("video/*");
+  if (mediaPostingPermissions.image) allowedTypes.push("image/*");
+  if (mediaPostingPermissions.video) allowedTypes.push("video/*");
   fileInput.accept = allowedTypes.join(",");
   fileInput.disabled = allowedTypes.length === 0;
   mediaAttachmentOption.classList.toggle("media-disabled", allowedTypes.length === 0);
@@ -112,7 +112,7 @@ function updateMediaPermissionControls() {
     : "現在、メディアの投稿は許可されていません。";
 
   const selectedFile = fileInput.files[0];
-  if (selectedFile && !isAdmin &&
+  if (selectedFile &&
       ((selectedFile.type.startsWith("image/") && !mediaPostingPermissions.image) ||
        (selectedFile.type.startsWith("video/") && !mediaPostingPermissions.video))) {
     clearSelectedFile();
@@ -962,7 +962,7 @@ document.addEventListener("keydown", (event) => {
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files[0];
-  if (!isAdmin && file &&
+  if (file &&
       ((file.type.startsWith("image/") && !mediaPostingPermissions.image) ||
        (file.type.startsWith("video/") && !mediaPostingPermissions.video))) {
     clearSelectedFile();

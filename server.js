@@ -490,7 +490,7 @@ async function createMessage(data, client) {
       throw new Error("画像・動画は対応形式の50MB以下にしてください。");
     }
     const mediaType = file.mimeType.startsWith("image/") ? "image" : "video";
-    if (!client.isAdmin && !mediaPostingPermissions[mediaType]) {
+    if (!mediaPostingPermissions[mediaType]) {
       throw new Error(`${mediaType === "image" ? "画像" : "動画"}の投稿は許可されていません。`);
     }
     fileId = file.$id;
