@@ -13,6 +13,10 @@ const replyPreview = document.querySelector("#reply-preview");
 const attachmentMenu = document.querySelector("#attachment-menu");
 const attachmentMenuToggle = document.querySelector("#attachment-menu-toggle");
 const pinNextButton = document.querySelector("#pin-next");
+const pollMenuToggle = document.querySelector("#poll-menu-toggle");
+const pollMenu = document.querySelector("#poll-menu");
+const pollCreateButton = document.querySelector("#poll-create");
+const pollViewButton = document.querySelector("#poll-view");
 const adminSettings = document.querySelector("#admin-settings");
 const adminSettingsToggle = document.querySelector("#admin-settings-toggle");
 const adminSettingsMenu = document.querySelector("#admin-settings-menu");
@@ -243,6 +247,37 @@ async function handleSocketMessage({ data }) {
     updateLock(packet.lockedBy);
   } else if (packet.type === "maintenance-mode") {
     updateMaintenanceMode(packet.enabled);
+  } else if (packet.type === "poll-list") {
+    if (!packet.polls.length) {
+      alert("現在開催中のアンケートはありません。");
+      return;
+    }
+    const choices = packet.polls.map((poll, index) =>
+      `${index + 1}. ${poll.title}（${poll.totalVotes}票）`
+    ).join("\n");
+    const selected = prompt(`アンケートを選択してください。\n\n${choices}\n\n番号を入力`);
+    if (selected === null) return;
+    const pollIndex = Number(selected) - 1;
+    if (!Number.isInteger(pollIndex) || !packet.polls[pollIndex]) {
+      alert("アンケート番号が正しくありません。");
+      return;
+    }
+    const selectedPoll = packet.polls[pollIndex];
+    const optionText = selectedPoll.options.map((option, index) =>
+      `${index + 1}. ${option.label}（${option.votes}票）`
+    ).join("\n");
+    const vote = prompt(`${selectedPoll.title}\n\n${optionText}\n\n投票する番号を入力（キャンセルで中止）`);
+    if (vote !== null) send({ type: "poll-vote", pollId: selectedPoll.id, optionIndex: Number(vote) - 1 });
+  } else if (packet.type === "poll-my-votes") {
+    if (!packet.polls.length) {
+      alert("投票したアンケートはありません。");
+      return;
+    }
+    alert(packet.polls.map((poll) => `${poll.title}\n選択: ${poll.optionLabel}\n${poll.optionVotes}票 / 全${poll.totalVotes}票`).join("\n\n"));
+  } else if (packet.type === "poll-voted") {
+    alert(`投票しました。\n\n${packet.title}\n選択: ${packet.optionLabel}`);
+  } else if (packet.type === "poll-created") {
+    alert(`アンケートを作成しました。\n\n${packet.poll.title}`);
   } else if (packet.type === "signal") {
     try {
       await receiveSignal(packet.from, packet.signal);
@@ -549,6 +584,33 @@ attachmentMenuToggle.addEventListener("click", () => {
   closeAdminSettingsMenu();
   attachmentMenu.hidden = !attachmentMenu.hidden;
   attachmentMenuToggle.setAttribute("aria-expanded", String(!attachmentMenu.hidden));
+});
+
+pollMenuToggle.addEventListener("click", () => {
+  pollMenu.hidden = !pollMenu.hidden;
+  pollMenuToggle.setAttribute("aria-expanded", String(!pollMenu.hidden));
+});
+
+pollCreateButton.addEventListener("click", () => {
+  const title = prompt("アンケート名を入力してください");
+  if (title === null) return;
+  const options = [];
+  for (let index = 1; index <= 3; index += 1) {
+    const option = prompt(`選択肢${index}を入力してください`);
+    if (option === null) return;
+    options.push(option);
+  }
+  if (!send({ type: "poll-create", title, options })) {
+    status.textContent = "接続が切れているためアンケートを作成できません";
+  }
+  closeAttachmentMenu();
+});
+
+pollViewButton.addEventListener("click", () => {
+  const mode = prompt("アンケートを参照する操作を選択してください。\n1. 自分の投票結果\n2. 現在開催中のアンケート");
+  if (mode === "1") send({ type: "poll-my-votes" });
+  else if (mode === "2") send({ type: "poll-list" });
+  closeAttachmentMenu();
 });
 
 pinNextButton.addEventListener("click", () => {

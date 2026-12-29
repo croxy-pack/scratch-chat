@@ -41,6 +41,7 @@ let maintenanceMode = false;
 let pinnedMessageId = null;
 const retentionMs = 72 * 60 * 60 * 1000;
 const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
+const polls = new Map();
 const maxUploadSize = 50 * 1024 * 1024;
 const pageSize = 100;
 const pendingUploadTokens = new Map();
@@ -248,6 +249,22 @@ function sendError(socket, message) {
   if (socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ type: "error", message }));
   }
+}
+
+function getActivePolls() {
+  return [...polls.values()].filter((poll) => poll.active);
+}
+
+function serializePoll(poll) {
+  const optionCounts = poll.options.map((_, index) => (
+    [...poll.votes.values()].filter((optionIndex) => optionIndex === index).length
+  ));
+  return {
+    id: poll.id,
+    title: poll.title,
+    options: poll.options.map((label, index) => ({ label, votes: optionCounts[index] })),
+    totalVotes: poll.votes.size,
+  };
 }
 
 function enableAdmin(client, socket) {
@@ -649,6 +666,74 @@ wss.on("connection", (socket) => {
         }
         maintenanceMode = !maintenanceMode;
         broadcast({ type: "maintenance-mode", enabled: maintenanceMode });
+        return;
+      }
+
+      if (data.type === "poll-create") {
+        const title = typeof data.title === "string" ? data.title.trim().slice(0, 80) : "";
+        const options = Array.isArray(data.options)
+          ? data.options.map((option) => typeof option === "string" ? option.trim().slice(0, 40) : "")
+          : [];
+        if (!title || options.length !== 3 || options.some((option) => !option)) {
+          sendError(socket, "アンケート名と選択肢3つを入力してください。");
+          return;
+        }
+        if ([title, ...options].some((value) => containsForbiddenWord(value))) {
+          sendError(socket, "アンケートに禁止ワードが含まれています。");
+          return;
+        }
+        const poll = {
+          id: randomUUID(),
+          title,
+          options,
+          active: true,
+          votes: new Map(),
+        };
+        polls.set(poll.id, poll);
+        socket.send(JSON.stringify({ type: "poll-created", poll: serializePoll(poll) }));
+        return;
+      }
+
+      if (data.type === "poll-list") {
+        socket.send(JSON.stringify({
+          type: "poll-list",
+          polls: getActivePolls().map(serializePoll),
+        }));
+        return;
+      }
+
+      if (data.type === "poll-my-votes") {
+        const myPolls = getActivePolls().flatMap((poll) => {
+          if (!poll.votes.has(client.id)) return [];
+          const optionIndex = poll.votes.get(client.id);
+          const serialized = serializePoll(poll);
+          return [{
+            title: poll.title,
+            optionLabel: poll.options[optionIndex],
+            optionVotes: serialized.options[optionIndex].votes,
+            totalVotes: serialized.totalVotes,
+          }];
+        });
+        socket.send(JSON.stringify({ type: "poll-my-votes", polls: myPolls }));
+        return;
+      }
+
+      if (data.type === "poll-vote") {
+        const poll = typeof data.pollId === "string" ? polls.get(data.pollId) : null;
+        if (!poll?.active) {
+          sendError(socket, "アンケートが見つかりません。");
+          return;
+        }
+        if (!Number.isInteger(data.optionIndex) || data.optionIndex < 0 || data.optionIndex >= poll.options.length) {
+          sendError(socket, "選択肢番号が正しくありません。");
+          return;
+        }
+        poll.votes.set(client.id, data.optionIndex);
+        socket.send(JSON.stringify({
+          type: "poll-voted",
+          title: poll.title,
+          optionLabel: poll.options[data.optionIndex],
+        }));
         return;
       }
 
