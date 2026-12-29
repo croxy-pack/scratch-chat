@@ -41,7 +41,7 @@ header {
   font-weight: 600;
 }
 .name-input:hover, .name-input:focus { border-bottom-color: #ddd; }
-.header-left { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
+.header-left { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .bug-report-link {
   flex: 0 0 auto;
   padding: 5px 9px;
