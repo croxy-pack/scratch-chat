@@ -673,17 +673,54 @@ pollMenuToggle.addEventListener("click", () => {
 });
 
 pollCreateButton.addEventListener("click", () => {
-  const title = prompt("アンケート名を入力してください");
-  if (title === null) return;
-  const options = [];
+  openPollDialog("アンケートを作成");
+  const form = document.createElement("form");
+  form.className = "poll-create-form";
+
+  const titleLabel = document.createElement("label");
+  titleLabel.textContent = "アンケート名";
+  const titleInput = document.createElement("input");
+  titleInput.type = "text";
+  titleInput.maxLength = 80;
+  titleInput.placeholder = "例：今日の予定";
+  titleLabel.append(titleInput);
+
+  form.append(titleLabel);
+  const optionInputs = [];
   for (let index = 1; index <= 3; index += 1) {
-    const option = prompt(`選択肢${index}を入力してください`);
-    if (option === null) return;
-    options.push(option);
+    const optionLabel = document.createElement("label");
+    optionLabel.textContent = `選択肢${index}`;
+    const optionInput = document.createElement("input");
+    optionInput.type = "text";
+    optionInput.maxLength = 40;
+    optionInput.placeholder = `選択肢${index}を入力`;
+    optionLabel.append(optionInput);
+    optionInputs.push(optionInput);
+    form.append(optionLabel);
   }
-  if (!send({ type: "poll-create", title, options })) {
-    status.textContent = "接続が切れているためアンケートを作成できません";
-  }
+
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "poll-create-submit";
+  submit.textContent = "アンケートを作成";
+  form.append(submit);
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = titleInput.value.trim();
+    const options = optionInputs.map((input) => input.value.trim());
+    if (!title || options.some((option) => !option)) {
+      status.textContent = "アンケート名と選択肢3つを入力してください";
+      titleInput.focus();
+      return;
+    }
+    if (!send({ type: "poll-create", title, options })) {
+      status.textContent = "接続が切れているためアンケートを作成できません";
+      return;
+    }
+  });
+  pollDialogContent.append(form);
+  titleInput.focus();
   closeAttachmentMenu();
 });
 
