@@ -529,8 +529,10 @@ if (sessionStorage.getItem("study-gate-passed") === "true") {
 
 studyForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const input = studyAnswer.value.trim().normalize("NFKC");
-  if (input === "スピキ" || input === "すぴき") {
+  const input = studyAnswer.value.normalize("NFKC")
+    .replace(/[\s\u200B-\u200D\uFEFF]/gu, "")
+    .replace(/[\u3041-\u3096]/gu, (character) => String.fromCharCode(character.charCodeAt(0) + 0x60));
+  if (input === "スピキ") {
     enterChat();
     return;
   }
