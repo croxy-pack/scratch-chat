@@ -452,14 +452,21 @@ if (sessionStorage.getItem("study-gate-passed") === "true") {
 
 studyForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const value = Number(studyAnswer.value.trim().normalize("NFKC"));
-  if (studyAnswer.value.trim() && Number.isInteger(value) && value === studyCorrectAnswer) {
+  const input = studyAnswer.value.trim().normalize("NFKC");
+  if (input === "スピキ") {
     enterChat();
-  } else {
-    studyMessage.textContent = "正しい計算の答えを入力してください";
-    createStudyQuestion();
-    studyAnswer.select();
+    return;
   }
+
+  const value = Number(input);
+  if (input && Number.isInteger(value) && value === studyCorrectAnswer) {
+    studyMessage.textContent = "正解！次の問題へ進みます";
+  } else {
+    studyMessage.textContent = "答えが違います";
+  }
+  createStudyQuestion();
+  studyAnswer.value = "";
+  studyAnswer.focus();
 });
 
 document.addEventListener("visibilitychange", () => {
