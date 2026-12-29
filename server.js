@@ -48,7 +48,7 @@ const forbiddenWords = [
   "死ね", "しね", "死んで", "しんで", "殺す", "ころす", "くたばれ", "消えろ",
   "ばか", "バカ", "アホ", "きもい", "キモい", "ゴミ", "ブス",
   "sex", "セックス", "エッチ", "えっち", "エロ", "ポルノ", "オナニー", "自慰", "性行為", "性交",
-  "野獣", "淫夢", "810", "114514",
+  "野獣", "淫夢", "810", "114514", "inmking",
 ];
 const normalizedForbiddenWords = forbiddenWords.map((word) => word.normalize("NFKC").toLocaleLowerCase("ja"));
 const mimeTypes = {
