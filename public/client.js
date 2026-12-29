@@ -3,6 +3,7 @@ const participantCount = document.querySelector("#participant-count");
 const usageGuide = document.querySelector("#usage-guide");
 const usageGuideOpenButton = document.querySelector("#usage-guide-open");
 const usageGuideCloseButton = document.querySelector("#usage-guide-close");
+const studyResetButton = document.querySelector("#study-reset");
 const messagesEl = document.querySelector("#messages");
 const textInput = document.querySelector("#text");
 const fileInput = document.querySelector("#file");
@@ -443,6 +444,21 @@ function enterChat() {
   connect();
 }
 
+function resetToStudyGate() {
+  sessionStorage.removeItem("study-gate-passed");
+  if (socket) socket.close();
+  socket = null;
+  joined = false;
+  chatPanel.hidden = true;
+  studyGate.hidden = false;
+  studyAnswer.value = "";
+  studyMessage.textContent = "";
+  createStudyQuestion();
+  studyAnswer.focus();
+}
+
+studyResetButton.addEventListener("click", resetToStudyGate);
+
 createStudyQuestion();
 if (sessionStorage.getItem("study-gate-passed") === "true") {
   enterChat();
@@ -466,10 +482,10 @@ studyForm.addEventListener("submit", (event) => {
   const value = Number(input);
   if (input && Number.isInteger(value) && value === studyCorrectAnswer) {
     studyMessage.textContent = "正解！次の問題へ進みます";
+    createStudyQuestion();
   } else {
     studyMessage.textContent = "答えが違います";
   }
-  createStudyQuestion();
   studyAnswer.value = "";
   studyAnswer.focus();
 });
