@@ -44,6 +44,8 @@ const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
 const maxUploadSize = 50 * 1024 * 1024;
 const pageSize = 100;
 const pendingUploadTokens = new Map();
+const forbiddenWords = ["死ね", "しね", "死んで", "しんで", "殺す", "ころす", "くたばれ", "消えろ", "ばか", "バカ", "アホ", "きもい", "キモい", "ゴミ", "ブス"];
+const normalizedForbiddenWords = forbiddenWords.map((word) => word.normalize("NFKC").toLocaleLowerCase("ja"));
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -253,6 +255,11 @@ function enableAdmin(client, socket) {
   client.isAdmin = true;
   session.isAdmin = true;
   socket.send(JSON.stringify({ type: "admin-enabled" }));
+}
+
+function containsForbiddenWord(text) {
+  const normalizedText = text.normalize("NFKC").toLocaleLowerCase("ja");
+  return normalizedForbiddenWords.some((word) => normalizedText.includes(word));
 }
 
 function rowToMessage(row) {
@@ -686,6 +693,10 @@ wss.on("connection", (socket) => {
         if (typeof data.text === "string" && data.text.trim() === ":/1" &&
             data.fileId === undefined && data.fileName === undefined && data.fileMime === undefined) {
           enableAdmin(client, socket);
+          return;
+        }
+        if (typeof data.text === "string" && containsForbiddenWord(data.text)) {
+          sendError(socket, "禁止ワードが含まれているため送信できません。");
           return;
         }
         const message = await createMessage(data, client);
