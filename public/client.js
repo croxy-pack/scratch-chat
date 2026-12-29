@@ -17,6 +17,10 @@ const pollMenuToggle = document.querySelector("#poll-menu-toggle");
 const pollMenu = document.querySelector("#poll-menu");
 const pollCreateButton = document.querySelector("#poll-create");
 const pollViewButton = document.querySelector("#poll-view");
+const pollDialog = document.querySelector("#poll-dialog");
+const pollDialogTitle = document.querySelector("#poll-dialog-title");
+const pollDialogContent = document.querySelector("#poll-dialog-content");
+const pollDialogClose = document.querySelector("#poll-dialog-close");
 const adminSettings = document.querySelector("#admin-settings");
 const adminSettingsToggle = document.querySelector("#admin-settings-toggle");
 const adminSettingsMenu = document.querySelector("#admin-settings-menu");
@@ -59,6 +63,93 @@ let replyToId = null;
 let screenStream = null;
 const peers = new Map();
 const pendingCandidates = new Map();
+
+function openPollDialog(title) {
+  pollDialogTitle.textContent = title;
+  pollDialogContent.replaceChildren();
+  pollDialog.hidden = false;
+  pollDialog.focus();
+}
+
+function closePollDialog() {
+  pollDialog.hidden = true;
+}
+
+function renderPollResults(poll) {
+  const card = document.createElement("div");
+  card.className = "poll-card";
+  const title = document.createElement("div");
+  title.className = "poll-card-title";
+  title.textContent = `${poll.title}（${poll.totalVotes}票）`;
+  card.append(title);
+  for (const option of poll.options) {
+    const result = document.createElement("div");
+    result.className = "poll-result";
+    const label = document.createElement("div");
+    label.className = "poll-result-label";
+    const name = document.createElement("span");
+    name.textContent = option.label;
+    const votes = document.createElement("span");
+    votes.textContent = `${option.votes}票`;
+    label.append(name, votes);
+    const bar = document.createElement("div");
+    bar.className = "poll-result-bar";
+    const fill = document.createElement("span");
+    const percentage = poll.totalVotes ? Math.round(option.votes / poll.totalVotes * 100) : 0;
+    fill.style.width = `${percentage}%`;
+    bar.append(fill);
+    result.append(label, bar);
+    card.append(result);
+  }
+  return card;
+}
+
+function renderCreatedPollResults(polls) {
+  openPollDialog("自分が作ったアンケート");
+  if (!polls.length) {
+    const empty = document.createElement("div");
+    empty.className = "poll-card";
+    empty.textContent = "作成したアンケートはありません。";
+    pollDialogContent.append(empty);
+    return;
+  }
+  for (const poll of polls) pollDialogContent.append(renderPollResults(poll));
+}
+
+function renderActivePolls(polls) {
+  openPollDialog("現在開催中のアンケート");
+  if (!polls.length) {
+    const empty = document.createElement("div");
+    empty.className = "poll-card";
+    empty.textContent = "現在開催中のアンケートはありません。";
+    pollDialogContent.append(empty);
+    return;
+  }
+  for (const poll of polls) {
+    const card = document.createElement("div");
+    card.className = "poll-card";
+    const title = document.createElement("div");
+    title.className = "poll-card-title";
+    title.textContent = `${poll.title}（${poll.totalVotes}票）`;
+    card.append(title);
+    poll.options.forEach((option, index) => {
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.className = "poll-choice";
+      choice.textContent = `${option.label}（${option.votes}票）`;
+      choice.addEventListener("click", () => {
+        send({ type: "poll-vote", pollId: poll.id, optionIndex: index });
+      });
+      card.append(choice);
+    });
+    pollDialogContent.append(card);
+  }
+}
+
+pollDialogClose.addEventListener("click", closePollDialog);
+pollDialog.addEventListener("click", (event) => {
+  if (event.target === pollDialog) closePollDialog();
+});
 
 function setConnectionStatus(state) {
   status.classList.remove("connecting", "reconnecting", "connected", "disconnected");
@@ -248,36 +339,26 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "maintenance-mode") {
     updateMaintenanceMode(packet.enabled);
   } else if (packet.type === "poll-list") {
-    if (!packet.polls.length) {
-      alert("現在開催中のアンケートはありません。");
-      return;
-    }
-    const choices = packet.polls.map((poll, index) =>
-      `${index + 1}. ${poll.title}（${poll.totalVotes}票）`
-    ).join("\n");
-    const selected = prompt(`アンケートを選択してください。\n\n${choices}\n\n番号を入力`);
-    if (selected === null) return;
-    const pollIndex = Number(selected) - 1;
-    if (!Number.isInteger(pollIndex) || !packet.polls[pollIndex]) {
-      alert("アンケート番号が正しくありません。");
-      return;
-    }
-    const selectedPoll = packet.polls[pollIndex];
-    const optionText = selectedPoll.options.map((option, index) =>
-      `${index + 1}. ${option.label}（${option.votes}票）`
-    ).join("\n");
-    const vote = prompt(`${selectedPoll.title}\n\n${optionText}\n\n投票する番号を入力（キャンセルで中止）`);
-    if (vote !== null) send({ type: "poll-vote", pollId: selectedPoll.id, optionIndex: Number(vote) - 1 });
+    renderActivePolls(packet.polls);
   } else if (packet.type === "poll-my-votes") {
-    if (!packet.polls.length) {
-      alert("投票したアンケートはありません。");
-      return;
-    }
-    alert(packet.polls.map((poll) => `${poll.title}\n選択: ${poll.optionLabel}\n${poll.optionVotes}票 / 全${poll.totalVotes}票`).join("\n\n"));
+    renderCreatedPollResults(packet.polls);
   } else if (packet.type === "poll-voted") {
-    alert(`投票しました。\n\n${packet.title}\n選択: ${packet.optionLabel}`);
+    openPollDialog("投票しました");
+    const card = document.createElement("div");
+    card.className = "poll-card";
+    const title = document.createElement("div");
+    title.className = "poll-card-title";
+    title.textContent = packet.title;
+    const choice = document.createElement("div");
+    choice.textContent = `選択: ${packet.optionLabel}`;
+    card.append(title, choice);
+    pollDialogContent.append(card);
   } else if (packet.type === "poll-created") {
-    alert(`アンケートを作成しました。\n\n${packet.poll.title}`);
+    openPollDialog("アンケートを作成しました");
+    const card = document.createElement("div");
+    card.className = "poll-card";
+    card.textContent = packet.poll.title;
+    pollDialogContent.append(card);
   } else if (packet.type === "signal") {
     try {
       await receiveSignal(packet.from, packet.signal);
@@ -607,9 +688,18 @@ pollCreateButton.addEventListener("click", () => {
 });
 
 pollViewButton.addEventListener("click", () => {
-  const mode = prompt("アンケートを参照する操作を選択してください。\n1. 自分の投票結果\n2. 現在開催中のアンケート");
-  if (mode === "1") send({ type: "poll-my-votes" });
-  else if (mode === "2") send({ type: "poll-list" });
+  openPollDialog("アンケートを参照");
+  const created = document.createElement("button");
+  created.type = "button";
+  created.className = "poll-choice";
+  created.textContent = "自分が作ったアンケートの集計結果";
+  created.addEventListener("click", () => send({ type: "poll-my-votes" }));
+  const active = document.createElement("button");
+  active.type = "button";
+  active.className = "poll-choice";
+  active.textContent = "現在開催中のアンケート";
+  active.addEventListener("click", () => send({ type: "poll-list" }));
+  pollDialogContent.append(created, active);
   closeAttachmentMenu();
 });
 
@@ -631,6 +721,7 @@ document.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
+    closePollDialog();
     closeAttachmentMenu();
     closeAdminSettingsMenu();
   }

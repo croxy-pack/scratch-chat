@@ -684,6 +684,7 @@ wss.on("connection", (socket) => {
         }
         const poll = {
           id: randomUUID(),
+          creatorId: client.id,
           title,
           options,
           active: true,
@@ -703,17 +704,9 @@ wss.on("connection", (socket) => {
       }
 
       if (data.type === "poll-my-votes") {
-        const myPolls = getActivePolls().flatMap((poll) => {
-          if (!poll.votes.has(client.id)) return [];
-          const optionIndex = poll.votes.get(client.id);
-          const serialized = serializePoll(poll);
-          return [{
-            title: poll.title,
-            optionLabel: poll.options[optionIndex],
-            optionVotes: serialized.options[optionIndex].votes,
-            totalVotes: serialized.totalVotes,
-          }];
-        });
+        const myPolls = [...polls.values()]
+          .filter((poll) => poll.creatorId === client.id)
+          .map(serializePoll);
         socket.send(JSON.stringify({ type: "poll-my-votes", polls: myPolls }));
         return;
       }

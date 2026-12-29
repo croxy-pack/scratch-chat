@@ -164,6 +164,65 @@ header {
 }
 #usage-guide-close:hover { background: #222; }
 #usage-guide-close:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+#poll-dialog {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  width: min(520px, calc(100% - 24px));
+  height: fit-content;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid #ddd;
+  border-radius: 14px;
+  outline: none;
+  background: #fff;
+  box-shadow: 0 16px 40px #0004;
+  padding: 18px;
+}
+#poll-dialog:not([hidden])::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: #0006;
+  content: "";
+}
+#poll-dialog[hidden] { display: none; }
+#poll-dialog h2 { margin: 0 38px 14px 0; font-size: 18px; }
+#poll-dialog-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: #f2f2f2;
+  font-size: 22px;
+  line-height: 1;
+}
+.poll-card {
+  margin-bottom: 10px;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff;
+}
+.poll-card-title { margin-bottom: 8px; font-weight: 700; }
+.poll-result { margin: 7px 0; }
+.poll-result-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.poll-result-bar { height: 8px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: #eee; }
+.poll-result-bar > span { display: block; height: 100%; border-radius: 999px; background: #6b93c9; }
+.poll-choice {
+  width: 100%;
+  margin-top: 7px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fafafa;
+  padding: 9px 10px;
+  text-align: left;
+}
+.poll-choice:hover { background: #f1f5fa; }
 
 #chat {
   display: flex;
