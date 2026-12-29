@@ -44,7 +44,11 @@ const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
 const maxUploadSize = 50 * 1024 * 1024;
 const pageSize = 100;
 const pendingUploadTokens = new Map();
-const forbiddenWords = ["死ね", "しね", "死んで", "しんで", "殺す", "ころす", "くたばれ", "消えろ", "ばか", "バカ", "アホ", "きもい", "キモい", "ゴミ", "ブス"];
+const forbiddenWords = [
+  "死ね", "しね", "死んで", "しんで", "殺す", "ころす", "くたばれ", "消えろ",
+  "ばか", "バカ", "アホ", "きもい", "キモい", "ゴミ", "ブス",
+  "sex", "セックス", "エッチ", "えっち", "エロ", "ポルノ", "オナニー", "自慰", "性行為", "性交",
+];
 const normalizedForbiddenWords = forbiddenWords.map((word) => word.normalize("NFKC").toLocaleLowerCase("ja"));
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
