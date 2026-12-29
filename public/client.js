@@ -113,7 +113,19 @@ function renderCreatedPollResults(polls) {
     pollDialogContent.append(empty);
     return;
   }
-  for (const poll of polls) pollDialogContent.append(renderPollResults(poll));
+  for (const poll of polls) {
+    const card = renderPollResults(poll);
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "poll-delete";
+    deleteButton.textContent = "アンケートを削除";
+    deleteButton.addEventListener("click", () => {
+      if (!confirm("このアンケートを削除しますか？")) return;
+      send({ type: "poll-delete", pollId: poll.id });
+    });
+    card.append(deleteButton);
+    pollDialogContent.append(card);
+  }
 }
 
 function renderActivePolls(polls) {
@@ -342,6 +354,8 @@ async function handleSocketMessage({ data }) {
     renderActivePolls(packet.polls);
   } else if (packet.type === "poll-my-votes") {
     renderCreatedPollResults(packet.polls);
+  } else if (packet.type === "poll-deleted") {
+    send({ type: "poll-my-votes" });
   } else if (packet.type === "poll-voted") {
     openPollDialog("投票しました");
     const card = document.createElement("div");

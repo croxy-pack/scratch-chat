@@ -42,6 +42,7 @@ let pinnedMessageId = null;
 const retentionMs = 72 * 60 * 60 * 1000;
 const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
 const polls = new Map();
+const maxActivePolls = 5;
 const maxUploadSize = 50 * 1024 * 1024;
 const pageSize = 100;
 const pendingUploadTokens = new Map();
@@ -678,6 +679,10 @@ wss.on("connection", (socket) => {
           sendError(socket, "アンケート名と選択肢3つを入力してください。");
           return;
         }
+        if (getActivePolls().length >= maxActivePolls) {
+          sendError(socket, "同時開催できるアンケートは5件までです。");
+          return;
+        }
         if ([title, ...options].some((value) => containsForbiddenWord(value))) {
           sendError(socket, "アンケートに禁止ワードが含まれています。");
           return;
@@ -708,6 +713,22 @@ wss.on("connection", (socket) => {
           .filter((poll) => poll.creatorId === client.id)
           .map(serializePoll);
         socket.send(JSON.stringify({ type: "poll-my-votes", polls: myPolls }));
+        return;
+      }
+
+      if (data.type === "poll-delete") {
+        const poll = typeof data.pollId === "string" ? polls.get(data.pollId) : null;
+        if (!poll) {
+          sendError(socket, "アンケートが見つかりません。");
+          return;
+        }
+        if (poll.creatorId !== client.id) {
+          sendError(socket, "アンケートを削除できるのは作成者だけです。");
+          return;
+        }
+        poll.active = false;
+        polls.delete(poll.id);
+        socket.send(JSON.stringify({ type: "poll-deleted", pollId: poll.id }));
         return;
       }
 

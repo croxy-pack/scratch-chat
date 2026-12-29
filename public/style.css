@@ -223,6 +223,17 @@ header {
   text-align: left;
 }
 .poll-choice:hover { background: #f1f5fa; }
+.poll-delete {
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid #e4aaa6;
+  border-radius: 8px;
+  background: #fff5f4;
+  color: #a12b24;
+  padding: 9px 10px;
+  font-weight: 700;
+}
+.poll-delete:hover { background: #ffe3e1; }
 .poll-create-form { display: grid; gap: 12px; }
 .poll-create-form label {
   display: grid;
