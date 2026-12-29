@@ -298,6 +298,12 @@ function isNotFound(error) {
   return error && (error.code === 404 || error.status === 404);
 }
 
+function isAppwriteUnavailable(error) {
+  const statusCode = Number(error?.code ?? error?.status);
+  return statusCode === 429 || statusCode >= 500 ||
+    /(?:suspend|paused|inactive|resume).{0,40}project|project.{0,40}(?:suspend|paused|inactive|resume)/i.test(error?.message || "");
+}
+
 async function deleteFileIfPresent(fileId) {
   if (!fileId) return;
   try {
@@ -706,6 +712,11 @@ wss.on("connection", (socket) => {
       }
     } catch (error) {
       console.error(`WebSocket ${data.type || "unknown"} request failed:`, error);
+      if (data.type === "join" && isAppwriteUnavailable(error)) {
+        sendError(socket, "Appwriteの応答を待っています。復旧後に自動で再接続します。");
+        socket.close(1013, "Appwrite unavailable");
+        return;
+      }
       sendError(socket, error.message || "処理に失敗しました。");
     }
   }
