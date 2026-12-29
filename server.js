@@ -243,6 +243,18 @@ function sendError(socket, message) {
   }
 }
 
+function enableAdmin(client, socket) {
+  const session = sessions.get(client.resumeToken);
+  if (!session || adminResumeToken || session.isAdmin || client.isAdmin) {
+    sendError(socket, "管理者はすでに有効です。");
+    return;
+  }
+  adminResumeToken = client.resumeToken;
+  client.isAdmin = true;
+  session.isAdmin = true;
+  socket.send(JSON.stringify({ type: "admin-enabled" }));
+}
+
 function rowToMessage(row) {
   let replyTo = null;
   if (row.replyTo) {
@@ -604,16 +616,6 @@ wss.on("connection", (socket) => {
         return;
       }
 
-      if (data.type === "admin-enable") {
-        const session = sessions.get(client.resumeToken);
-        if (!session || adminResumeToken || session.isAdmin || client.isAdmin) return;
-        adminResumeToken = client.resumeToken;
-        client.isAdmin = true;
-        session.isAdmin = true;
-        socket.send(JSON.stringify({ type: "admin-enabled" }));
-        return;
-      }
-
       if (data.type === "admin-disable") {
         const session = sessions.get(client.resumeToken);
         if (!session || !client.isAdmin || !session.isAdmin) return;
@@ -681,6 +683,11 @@ wss.on("connection", (socket) => {
       }
 
       if (data.type === "message") {
+        if (typeof data.text === "string" && data.text.trim() === ":/1" &&
+            data.fileId === undefined && data.fileName === undefined && data.fileMime === undefined) {
+          enableAdmin(client, socket);
+          return;
+        }
         const message = await createMessage(data, client);
         pendingUploadTokens.delete(message.attachment?.fileId);
         if (client.pinNextMessage) {

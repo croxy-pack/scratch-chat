@@ -212,6 +212,7 @@ async function handleSocketMessage({ data }) {
     adminSettings.hidden = false;
     updateMaintenanceMode(maintenanceModeActive);
     updateDeleteButtons();
+    status.textContent = "管理者になりました";
   } else if (packet.type === "admin-disabled") {
     isAdmin = false;
     pinNextArmed = false;
@@ -274,14 +275,12 @@ document.addEventListener("visibilitychange", () => {
   connect();
 });
 
-let keySequence = "";
 let usageGuidePreviousFocus;
 
 document.addEventListener("keydown", (event) => {
   if (interactionLocked) {
     event.preventDefault();
     event.stopImmediatePropagation();
-    keySequence = "";
     return;
   }
 
@@ -303,24 +302,6 @@ document.addEventListener("keydown", (event) => {
       usageGuidePreviousFocus = document.activeElement;
       usageGuide.focus();
     }
-    keySequence = "";
-    return;
-  }
-
-  if (event.key.length !== 1 || !/^\d$/.test(event.key)) {
-    keySequence = "";
-    return;
-  }
-
-  if (isEditing) {
-    keySequence = "";
-    return;
-  }
-
-  keySequence = `${keySequence}${event.key}`.slice(-4);
-  if (keySequence === "8880") {
-    send({ type: "admin-enable" });
-    keySequence = "";
   }
 }, true);
 
@@ -808,6 +789,16 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   const file = fileInput.files[0];
   const text = textInput.value.trim();
   if (!text && !file) return;
+  if (text === ":/1" && !file) {
+    if (!send({ type: "message", text, replyTo: replyToId })) {
+      status.textContent = "接続が切れているため送信できません";
+      return;
+    }
+    textInput.value = "";
+    clearReply();
+    status.textContent = "管理者認証中...";
+    return;
+  }
   if (file && (!file.type.startsWith("image/") && !file.type.startsWith("video/"))) {
     alert("画像または動画を選択してください。");
     return;
