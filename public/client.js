@@ -23,7 +23,7 @@ const shareButton = document.querySelector("#share");
 const colorSwatches = document.querySelectorAll(".color-swatch");
 const displayName = document.querySelector("#display-name");
 
-const nameParts = ["あお", "ゆき", "はる", "そら", "もも", "野獣先輩"];
+const nameParts = ["あお", "ゆき", "はる", "そら", "もも"];
 const displayNameStorageKey = "chat-display-name";
 const generatedName = `匿名${nameParts[Math.floor(Math.random() * nameParts.length)]}#${Math.floor(1000 + Math.random() * 9000)}`;
 const anonymousName = localStorage.getItem(displayNameStorageKey)?.trim().slice(0, 24) || generatedName;
