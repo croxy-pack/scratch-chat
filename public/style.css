@@ -10,6 +10,62 @@ body {
 button, select, textarea { font: inherit; }
 button { cursor: pointer; }
 
+.study-gate {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #f7f8fa;
+}
+.study-gate[hidden] { display: none; }
+.study-gate-card {
+  width: min(420px, 100%);
+  border: 1px solid #e2e5e9;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 14px 40px #1a24331a;
+  padding: 28px;
+}
+.study-gate-label {
+  margin: 0 0 4px;
+  color: #788293;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.study-gate-card h1 { margin: 0 0 18px; font-size: 24px; }
+.study-question {
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: #eef3fa;
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 30px;
+  font-weight: 800;
+}
+.study-form { display: grid; gap: 8px; }
+.study-form label { color: #555; font-size: 13px; font-weight: 700; }
+.study-form input {
+  width: 100%;
+  border: 1px solid #ccd3dc;
+  border-radius: 9px;
+  padding: 11px 12px;
+  font: inherit;
+}
+.study-form input:focus { border-color: #7895b9; outline: 2px solid #7895b955; }
+.study-form button {
+  border: 0;
+  border-radius: 9px;
+  background: #333;
+  color: #fff;
+  padding: 11px;
+  font-weight: 700;
+}
+.study-form button:hover { background: #222; }
+.study-message { min-height: 21px; margin: 8px 0 0; color: #a12b24; font-size: 13px; }
+
 .panel {
   position: relative;
   display: flex;
@@ -18,6 +74,7 @@ button { cursor: pointer; }
   height: 100dvh;
   margin: auto;
 }
+.panel[hidden] { display: none; }
 
 header {
   position: relative;

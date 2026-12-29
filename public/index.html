@@ -8,7 +8,20 @@
     <link rel="stylesheet" href="/style.css">
   </head>
   <body>
-    <main class="panel">
+    <section id="study-gate" class="study-gate" aria-labelledby="study-gate-title">
+      <div class="study-gate-card">
+        <p class="study-gate-label">計算問題</p>
+        <h1 id="study-gate-title">勉強タイム</h1>
+        <div id="study-question" class="study-question"></div>
+        <form id="study-form" class="study-form">
+          <label for="study-answer">通行語を入力</label>
+          <input id="study-answer" type="text" autocomplete="off" maxlength="20" placeholder="通行語を入力">
+          <button type="submit">チャットへ進む</button>
+        </form>
+        <p id="study-message" class="study-message" role="status"></p>
+      </div>
+    </section>
+    <main class="panel" hidden>
       <header>
         <div class="header-left">
           <input id="display-name" class="name-input" type="text" maxlength="24" aria-label="ユーザー名" title="ユーザー名を変更">

@@ -21,6 +21,12 @@ const pollDialog = document.querySelector("#poll-dialog");
 const pollDialogTitle = document.querySelector("#poll-dialog-title");
 const pollDialogContent = document.querySelector("#poll-dialog-content");
 const pollDialogClose = document.querySelector("#poll-dialog-close");
+const studyGate = document.querySelector("#study-gate");
+const studyForm = document.querySelector("#study-form");
+const studyQuestion = document.querySelector("#study-question");
+const studyAnswer = document.querySelector("#study-answer");
+const studyMessage = document.querySelector("#study-message");
+const chatPanel = document.querySelector(".panel");
 const adminSettings = document.querySelector("#admin-settings");
 const adminSettingsToggle = document.querySelector("#admin-settings-toggle");
 const adminSettingsMenu = document.querySelector("#admin-settings-menu");
@@ -399,7 +405,56 @@ async function handleSocketMessage({ data }) {
   }
 }
 
-connect();
+function createStudyQuestion() {
+  const operation = Math.floor(Math.random() * 3);
+  let left;
+  let right;
+  let symbol;
+
+  if (operation === 0) {
+    left = Math.floor(Math.random() * 90) + 10;
+    right = Math.floor(Math.random() * 89) + 10;
+    symbol = "+";
+  } else if (operation === 1) {
+    left = Math.floor(Math.random() * 80) + 20;
+    right = Math.floor(Math.random() * (left - 1)) + 1;
+    symbol = "−";
+  } else {
+    left = Math.floor(Math.random() * 9) + 2;
+    right = Math.floor(Math.random() * 9) + 2;
+    symbol = "×";
+  }
+
+  studyQuestion.textContent = `${left} ${symbol} ${right}`;
+}
+
+function enterChat() {
+  studyGate.hidden = true;
+  chatPanel.hidden = false;
+  sessionStorage.setItem("study-gate-passed", "true");
+  studyAnswer.value = "";
+  studyMessage.textContent = "";
+  connect();
+}
+
+createStudyQuestion();
+if (sessionStorage.getItem("study-gate-passed") === "true") {
+  enterChat();
+} else {
+  studyAnswer.focus();
+}
+
+studyForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const value = studyAnswer.value.trim().normalize("NFKC");
+  if (value === "スピキ") {
+    enterChat();
+  } else {
+    studyMessage.textContent = "表示された通行語を入力してください";
+    studyAnswer.select();
+  }
+});
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !socket || socket.readyState !== WebSocket.CLOSED) return;
   clearTimeout(reconnectTimer);
