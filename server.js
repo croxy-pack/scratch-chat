@@ -38,6 +38,7 @@ const sessions = new Map();
 let adminResumeToken = null;
 let lockOwnerId = null;
 let maintenanceMode = false;
+let mediaPostingPermissions = { image: true, video: true };
 let pinnedMessageId = null;
 const retentionMs = 72 * 60 * 60 * 1000;
 const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
@@ -488,6 +489,10 @@ async function createMessage(data, client) {
     if (!/^(image|video)\//.test(file.mimeType) || file.sizeOriginal > maxUploadSize) {
       throw new Error("画像・動画は対応形式の50MB以下にしてください。");
     }
+    const mediaType = file.mimeType.startsWith("image/") ? "image" : "video";
+    if (!client.isAdmin && !mediaPostingPermissions[mediaType]) {
+      throw new Error(`${mediaType === "image" ? "画像" : "動画"}の投稿は許可されていません。`);
+    }
     fileId = file.$id;
     fileName = file.name.slice(0, 255);
     fileMime = file.mimeType;
@@ -625,6 +630,7 @@ wss.on("connection", (socket) => {
           pinnedMessageId,
           lockedBy: lockOwnerId,
           maintenanceMode,
+          mediaPostingPermissions,
           peers: [...clients.values()].filter((peer) => peer.joined && peer !== client).map(({ id }) => id),
         }));
         broadcast({ type: "peer-joined", id: client.id }, socket);
@@ -667,6 +673,20 @@ wss.on("connection", (socket) => {
         }
         maintenanceMode = !maintenanceMode;
         broadcast({ type: "maintenance-mode", enabled: maintenanceMode });
+        return;
+      }
+
+      if (data.type === "media-permissions") {
+        if (!client.isAdmin) {
+          sendError(socket, "コンテンツの許可は管理者だけが変更できます。");
+          return;
+        }
+        if (typeof data.image !== "boolean" || typeof data.video !== "boolean") {
+          sendError(socket, "画像と動画の許可設定が無効です。");
+          return;
+        }
+        mediaPostingPermissions = { image: data.image, video: data.video };
+        broadcast({ type: "media-permissions", permissions: mediaPostingPermissions });
         return;
       }
 

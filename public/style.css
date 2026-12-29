@@ -324,6 +324,101 @@ header {
 }
 .poll-create-submit:hover { background: #222; }
 
+#content-permissions-sidebar {
+  position: fixed;
+  z-index: 25;
+  inset: 0;
+}
+#content-permissions-sidebar[hidden] { display: none; }
+.content-permissions-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: #0006;
+}
+.content-permissions-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(390px, 88vw);
+  height: 100%;
+  overflow-y: auto;
+  background: #fff;
+  box-shadow: -8px 0 28px #0002;
+  padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom));
+  animation: content-permissions-enter 180ms ease-out;
+}
+@keyframes content-permissions-enter {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.content-permissions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.content-permissions-header h2 { margin: 0; font-size: 20px; }
+#content-permissions-close {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f2f2f2;
+  font-size: 24px;
+  line-height: 1;
+}
+.content-permissions-nav,
+.content-permissions-back {
+  width: 100%;
+  border: 1px solid #e8e8e8;
+  border-radius: 10px;
+  background: #fff;
+  padding: 13px;
+  text-align: left;
+}
+.content-permissions-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.content-permissions-nav:hover,
+.content-permissions-back:hover { background: #f7f8fa; }
+.content-permissions-nav span:first-child,
+.content-permission-row span {
+  display: grid;
+  gap: 3px;
+}
+.content-permissions-nav small,
+.content-permission-row small {
+  color: #858585;
+  font-size: 12px;
+  font-weight: 400;
+}
+#content-media-settings[hidden] { display: none; }
+.content-permissions-back { margin-bottom: 12px; color: #555; }
+#content-media-settings h3 { margin: 4px 0; font-size: 17px; }
+.content-permissions-description { margin: 0 0 14px; color: #777; font-size: 13px; }
+.content-permission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 2px;
+  border-bottom: 1px solid #eee;
+}
+.content-permission-row input {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 24px;
+  accent-color: #4b8cdb;
+}
+
 #chat {
   display: flex;
   flex: 1;
@@ -560,6 +655,7 @@ textarea {
   stroke-width: 1.7;
 }
 .attachment-option { position: relative; }
+.attachment-option.media-disabled { cursor: not-allowed; opacity: 0.5; }
 .attachment-option input {
   position: absolute;
   width: 1px;

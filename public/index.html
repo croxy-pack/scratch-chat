@@ -77,6 +77,10 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6 18 2l4 4-4 4M13 7 3 17a2.8 2.8 0 0 0 4 4L17 11" /><path d="m5 5 4 4" /></svg>
                     <span></span>
                   </button>
+                  <button id="content-permissions-open" type="button">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.2 8 10 4.6-1.8 8-5 8-10V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+                    <span>コンテンツの許可</span>
+                  </button>
                   <button id="delete-all-messages" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></svg>
                     <span>全てのメッセージを削除</span>
@@ -108,7 +112,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-4 1-3 3v5l-2 2-2-6-4-4 2-2h5l3-3zM5 19l4-4" /></svg>
                     <span>次のメッセージをピン留め</span>
                   </button>
-                  <label class="attachment-option" title="写真・動画を添付（圧縮前330MB以下、アップロード50MB以下）">
+                  <label id="media-attachment-option" class="attachment-option" title="写真・動画を添付（圧縮前330MB以下、アップロード50MB以下）">
                     <input id="file" type="file" accept="image/*,video/*">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m21 15-5-5L5 20" /></svg>
                     <span>写真・動画</span>
@@ -140,6 +144,34 @@
       <button id="poll-dialog-close" type="button" aria-label="アンケート画面を閉じる">×</button>
       <h2 id="poll-dialog-title">アンケート</h2>
       <div id="poll-dialog-content"></div>
+    </div>
+    <div id="content-permissions-sidebar" hidden>
+      <button class="content-permissions-backdrop" type="button" aria-label="設定を閉じる"></button>
+      <aside class="content-permissions-panel" role="dialog" aria-modal="true" aria-labelledby="content-permissions-title">
+        <div class="content-permissions-header">
+          <h2 id="content-permissions-title">コンテンツの許可</h2>
+          <button id="content-permissions-close" type="button" aria-label="設定を閉じる">×</button>
+        </div>
+        <div id="content-permissions-home">
+          <button id="content-media-open" class="content-permissions-nav" type="button">
+            <span><strong>メディア</strong><small>画像・動画の投稿許可</small></span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <section id="content-media-settings" hidden>
+          <button id="content-media-back" class="content-permissions-back" type="button">‹ コンテンツの許可</button>
+          <h3>メディア</h3>
+          <p class="content-permissions-description">閲覧者がチャットに投稿できるメディアを設定します。</p>
+          <label class="content-permission-row">
+            <span><strong>画像</strong><small>閲覧者の画像投稿を許可</small></span>
+            <input id="allow-viewer-images" type="checkbox">
+          </label>
+          <label class="content-permission-row">
+            <span><strong>動画</strong><small>閲覧者の動画投稿を許可</small></span>
+            <input id="allow-viewer-videos" type="checkbox">
+          </label>
+        </section>
+      </aside>
     </div>
     <script src="/client.js"></script>
   </body>

@@ -31,6 +31,17 @@ const chatPanel = document.querySelector(".panel");
 const adminSettings = document.querySelector("#admin-settings");
 const adminSettingsToggle = document.querySelector("#admin-settings-toggle");
 const adminSettingsMenu = document.querySelector("#admin-settings-menu");
+const contentPermissionsOpenButton = document.querySelector("#content-permissions-open");
+const contentPermissionsSidebar = document.querySelector("#content-permissions-sidebar");
+const contentPermissionsCloseButton = document.querySelector("#content-permissions-close");
+const contentPermissionsBackdrop = document.querySelector(".content-permissions-backdrop");
+const contentPermissionsHome = document.querySelector("#content-permissions-home");
+const contentMediaOpenButton = document.querySelector("#content-media-open");
+const contentMediaSettings = document.querySelector("#content-media-settings");
+const contentMediaBackButton = document.querySelector("#content-media-back");
+const allowViewerImages = document.querySelector("#allow-viewer-images");
+const allowViewerVideos = document.querySelector("#allow-viewer-videos");
+const mediaAttachmentOption = document.querySelector("#media-attachment-option");
 const adminLockToggle = document.querySelector("#admin-lock-toggle");
 const adminMaintenanceToggle = document.querySelector("#admin-maintenance-toggle");
 const deleteAllMessagesButton = document.querySelector("#delete-all-messages");
@@ -63,6 +74,7 @@ let pinnedMessageId = null;
 let lockModeActive = false;
 let interactionLocked = false;
 let maintenanceModeActive = false;
+let mediaPostingPermissions = { image: true, video: true };
 let currentName = anonymousName;
 let joiningName = anonymousName;
 let selectedColor = "white";
@@ -81,6 +93,48 @@ function openPollDialog(title) {
 
 function closePollDialog() {
   pollDialog.hidden = true;
+}
+
+function updateMediaPermissionControls() {
+  allowViewerImages.checked = mediaPostingPermissions.image;
+  allowViewerVideos.checked = mediaPostingPermissions.video;
+  allowViewerImages.disabled = !isAdmin;
+  allowViewerVideos.disabled = !isAdmin;
+
+  const allowedTypes = [];
+  if (isAdmin || mediaPostingPermissions.image) allowedTypes.push("image/*");
+  if (isAdmin || mediaPostingPermissions.video) allowedTypes.push("video/*");
+  fileInput.accept = allowedTypes.join(",");
+  fileInput.disabled = allowedTypes.length === 0;
+  mediaAttachmentOption.classList.toggle("media-disabled", allowedTypes.length === 0);
+  mediaAttachmentOption.title = allowedTypes.length
+    ? "写真・動画を添付（圧縮前330MB以下、アップロード50MB以下）"
+    : "現在、メディアの投稿は許可されていません。";
+
+  const selectedFile = fileInput.files[0];
+  if (selectedFile && !isAdmin &&
+      ((selectedFile.type.startsWith("image/") && !mediaPostingPermissions.image) ||
+       (selectedFile.type.startsWith("video/") && !mediaPostingPermissions.video))) {
+    clearSelectedFile();
+  }
+}
+
+function setMediaPostingPermissions(permissions) {
+  if (!permissions || typeof permissions.image !== "boolean" || typeof permissions.video !== "boolean") return;
+  mediaPostingPermissions = { image: permissions.image, video: permissions.video };
+  updateMediaPermissionControls();
+}
+
+function openContentPermissions() {
+  if (!isAdmin) return;
+  closeAdminSettingsMenu();
+  contentPermissionsHome.hidden = false;
+  contentMediaSettings.hidden = true;
+  contentPermissionsSidebar.hidden = false;
+}
+
+function closeContentPermissions() {
+  contentPermissionsSidebar.hidden = true;
 }
 
 function renderPollResults(poll) {
@@ -263,6 +317,7 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "welcome") {
     myId = packet.id;
     isAdmin = packet.isAdmin === true;
+    setMediaPostingPermissions(packet.mediaPostingPermissions);
     pinNextArmed = false;
     pinRequestPending = false;
     deleteAllMessagesPending = false;
@@ -325,6 +380,7 @@ async function handleSocketMessage({ data }) {
     if (packet.authorId === myId) status.textContent = "全てのメッセージを削除しました";
   } else if (packet.type === "admin-enabled") {
     isAdmin = true;
+    updateMediaPermissionControls();
     pinNextButton.hidden = false;
     adminSettings.hidden = false;
     updateMaintenanceMode(maintenanceModeActive);
@@ -332,6 +388,8 @@ async function handleSocketMessage({ data }) {
     status.textContent = "管理者になりました";
   } else if (packet.type === "admin-disabled") {
     isAdmin = false;
+    closeContentPermissions();
+    updateMediaPermissionControls();
     pinNextArmed = false;
     pinNextButton.hidden = true;
     pinNextButton.disabled = false;
@@ -358,6 +416,8 @@ async function handleSocketMessage({ data }) {
     updateLock(packet.lockedBy);
   } else if (packet.type === "maintenance-mode") {
     updateMaintenanceMode(packet.enabled);
+  } else if (packet.type === "media-permissions") {
+    setMediaPostingPermissions(packet.permissions);
   } else if (packet.type === "poll-list") {
     renderActivePolls(packet.polls);
   } else if (packet.type === "poll-my-votes") {
@@ -403,6 +463,7 @@ async function handleSocketMessage({ data }) {
       pendingUploadCleanupToken = null;
       void discardUploadedFile(fileId, cleanupToken);
     }
+    updateMediaPermissionControls();
     status.textContent = packet.message;
   }
 }
@@ -731,6 +792,36 @@ function closeAdminSettingsMenu() {
   adminSettingsToggle.setAttribute("aria-expanded", "false");
 }
 
+contentPermissionsOpenButton.addEventListener("click", openContentPermissions);
+contentPermissionsCloseButton.addEventListener("click", closeContentPermissions);
+contentPermissionsBackdrop.addEventListener("click", closeContentPermissions);
+contentMediaOpenButton.addEventListener("click", () => {
+  contentPermissionsHome.hidden = true;
+  contentMediaSettings.hidden = false;
+});
+contentMediaBackButton.addEventListener("click", () => {
+  contentMediaSettings.hidden = true;
+  contentPermissionsHome.hidden = false;
+});
+
+function sendMediaPermissionChange() {
+  if (!isAdmin) {
+    updateMediaPermissionControls();
+    return;
+  }
+  if (!send({
+    type: "media-permissions",
+    image: allowViewerImages.checked,
+    video: allowViewerVideos.checked,
+  })) {
+    updateMediaPermissionControls();
+    status.textContent = "接続が切れているため設定を変更できません";
+  }
+}
+
+allowViewerImages.addEventListener("change", sendMediaPermissionChange);
+allowViewerVideos.addEventListener("change", sendMediaPermissionChange);
+
 adminSettingsToggle.addEventListener("click", () => {
   if (!isAdmin) return;
   closeAttachmentMenu();
@@ -863,13 +954,22 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closePollDialog();
+    closeContentPermissions();
     closeAttachmentMenu();
     closeAdminSettingsMenu();
   }
 });
 
 fileInput.addEventListener("change", () => {
-  updateFilePreview(fileInput.files[0]);
+  const file = fileInput.files[0];
+  if (!isAdmin && file &&
+      ((file.type.startsWith("image/") && !mediaPostingPermissions.image) ||
+       (file.type.startsWith("video/") && !mediaPostingPermissions.video))) {
+    clearSelectedFile();
+    status.textContent = `${file.type.startsWith("image/") ? "画像" : "動画"}の投稿は許可されていません`;
+    return;
+  }
+  updateFilePreview(file);
   closeAttachmentMenu();
 });
 fileInput.addEventListener("click", closeAttachmentMenu);
