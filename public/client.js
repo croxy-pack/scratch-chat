@@ -1,6 +1,8 @@
 const status = document.querySelector("#status");
 const participantCount = document.querySelector("#participant-count");
 const usageGuide = document.querySelector("#usage-guide");
+const usageGuideOpenButton = document.querySelector("#usage-guide-open");
+const usageGuideCloseButton = document.querySelector("#usage-guide-close");
 const messagesEl = document.querySelector("#messages");
 const textInput = document.querySelector("#text");
 const fileInput = document.querySelector("#file");
@@ -277,6 +279,28 @@ document.addEventListener("visibilitychange", () => {
 
 let usageGuidePreviousFocus;
 
+function openUsageGuide() {
+  if (interactionLocked || !usageGuide.hidden) return;
+  usageGuidePreviousFocus = document.activeElement;
+  usageGuide.hidden = false;
+  usageGuide.focus();
+}
+
+function closeUsageGuide() {
+  if (usageGuide.hidden) return;
+  usageGuide.hidden = true;
+  if (usageGuidePreviousFocus instanceof HTMLElement && usageGuidePreviousFocus.isConnected) {
+    usageGuidePreviousFocus.focus();
+  }
+  usageGuidePreviousFocus = undefined;
+}
+
+usageGuideOpenButton.addEventListener("click", openUsageGuide);
+usageGuideCloseButton.addEventListener("click", closeUsageGuide);
+usageGuide.addEventListener("click", (event) => {
+  if (event.target === usageGuide) closeUsageGuide();
+});
+
 document.addEventListener("keydown", (event) => {
   if (interactionLocked) {
     event.preventDefault();
@@ -292,16 +316,8 @@ document.addEventListener("keydown", (event) => {
       !event.altKey && !event.ctrlKey && !event.metaKey &&
       (!usageGuide.hidden || !isEditing)) {
     event.preventDefault();
-    usageGuide.hidden = !usageGuide.hidden;
-    if (usageGuide.hidden) {
-      if (usageGuidePreviousFocus instanceof HTMLElement && usageGuidePreviousFocus.isConnected) {
-        usageGuidePreviousFocus.focus();
-      }
-      usageGuidePreviousFocus = undefined;
-    } else {
-      usageGuidePreviousFocus = document.activeElement;
-      usageGuide.focus();
-    }
+    if (usageGuide.hidden) openUsageGuide();
+    else closeUsageGuide();
   }
 }, true);
 

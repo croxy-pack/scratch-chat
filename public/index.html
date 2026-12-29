@@ -13,6 +13,7 @@
         <div class="header-left">
           <input id="display-name" class="name-input" type="text" maxlength="24" aria-label="ユーザー名" title="ユーザー名を変更">
           <a class="bug-report-link" href="https://github.com/croxy-pack/scratch-chat/issues/new" target="_blank" rel="noopener noreferrer">バグを報告する</a>
+          <button id="usage-guide-open" class="bug-report-link" type="button">使い方</button>
         </div>
         <span id="lock-indicator" hidden>ロック中</span>
         <div class="header-right">
@@ -106,6 +107,7 @@
       </section>
     </main>
     <div id="usage-guide" role="dialog" aria-label="使い方" tabindex="-1" hidden>
+      <button id="usage-guide-close" type="button" aria-label="使い方を閉じる">×</button>
       <img src="/usage-guide.svg" alt="使い方。Tキーでこの画面を表示・非表示。">
     </div>
     <script src="/client.js"></script>
