@@ -527,15 +527,10 @@ if (sessionStorage.getItem("study-gate-passed") === "true") {
   studyAnswer.focus();
 }
 
-let studyComposing = false;
-studyAnswer.addEventListener("compositionstart", () => { studyComposing = true; });
-studyAnswer.addEventListener("compositionend", () => { studyComposing = false; });
-
 studyForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (studyComposing) return;
   const input = studyAnswer.value.trim().normalize("NFKC");
-  if (input === "スピキ") {
+  if (input === "スピキ" || input === "すぴき") {
     enterChat();
     return;
   }
