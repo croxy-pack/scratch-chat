@@ -67,6 +67,7 @@ let joiningName = anonymousName;
 let selectedColor = "white";
 let replyToId = null;
 let screenStream = null;
+let studyCorrectAnswer = null;
 const peers = new Map();
 const pendingCandidates = new Map();
 
@@ -410,21 +411,26 @@ function createStudyQuestion() {
   let left;
   let right;
   let symbol;
+  let answer;
 
   if (operation === 0) {
     left = Math.floor(Math.random() * 90) + 10;
     right = Math.floor(Math.random() * 89) + 10;
     symbol = "+";
+    answer = left + right;
   } else if (operation === 1) {
     left = Math.floor(Math.random() * 80) + 20;
     right = Math.floor(Math.random() * (left - 1)) + 1;
     symbol = "−";
+    answer = left - right;
   } else {
     left = Math.floor(Math.random() * 9) + 2;
     right = Math.floor(Math.random() * 9) + 2;
     symbol = "×";
+    answer = left * right;
   }
 
+  studyCorrectAnswer = answer;
   studyQuestion.textContent = `${left} ${symbol} ${right}`;
 }
 
@@ -446,11 +452,12 @@ if (sessionStorage.getItem("study-gate-passed") === "true") {
 
 studyForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const value = studyAnswer.value.trim().normalize("NFKC");
-  if (value === "スピキ") {
+  const value = Number(studyAnswer.value.trim().normalize("NFKC"));
+  if (studyAnswer.value.trim() && Number.isInteger(value) && value === studyCorrectAnswer) {
     enterChat();
   } else {
-    studyMessage.textContent = "表示された通行語を入力してください";
+    studyMessage.textContent = "正しい計算の答えを入力してください";
+    createStudyQuestion();
     studyAnswer.select();
   }
 });
