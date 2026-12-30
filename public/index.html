@@ -35,6 +35,9 @@
             <span id="status" class="connecting" role="status">接続中</span>
             <span id="participant-count">参加中: --</span>
           </div>
+          <span id="room-label">メイン部屋</span>
+          <button id="room-entry-open" class="room-action" type="button">サブ部屋に入る</button>
+          <button id="room-return-main" class="room-action" type="button" hidden>メイン部屋へ戻る</button>
         </div>
       </header>
       <div id="lock-screen" tabindex="-1" hidden>
@@ -122,6 +125,17 @@
       <h2 id="poll-dialog-title">アンケート</h2>
       <div id="poll-dialog-content"></div>
     </div>
+    <div id="room-entry-dialog" role="dialog" aria-modal="true" aria-labelledby="room-entry-title" hidden>
+      <form id="room-entry-form" class="room-entry-card">
+        <button id="room-entry-close" class="room-entry-close" type="button" aria-label="閉じる">×</button>
+        <h2 id="room-entry-title">サブ部屋に入る</h2>
+        <p class="room-entry-description">サブ部屋はテキストのみです。最初の投稿から30分後に部屋がリセットされ、メイン部屋へ戻ります。</p>
+        <label for="room-entry-code">4桁の部屋コード</label>
+        <input id="room-entry-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" required>
+        <p id="room-entry-error" role="status" hidden></p>
+        <button id="room-entry-submit" type="submit">入室する</button>
+      </form>
+    </div>
     <div id="content-permissions-sidebar" hidden>
       <button class="content-permissions-backdrop" type="button" aria-label="設定を閉じる"></button>
       <aside class="content-permissions-panel" role="dialog" aria-modal="true" aria-labelledby="content-permissions-title">
@@ -150,6 +164,11 @@
             <span><strong>管理者を終了</strong><small>この接続の管理者設定を解除</small></span>
             <span aria-hidden="true">›</span>
           </button>
+          <section class="private-room-admin">
+            <h3>サブ部屋コード</h3>
+            <p class="content-permissions-description">コードはサーバー再起動で変更されます。</p>
+            <div id="private-room-codes"></div>
+          </section>
         </div>
         <section id="block-settings" hidden>
           <button id="block-settings-back" class="content-permissions-back" type="button">‹ コンテンツ</button>

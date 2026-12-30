@@ -1,5 +1,14 @@
 const status = document.querySelector("#status");
 const participantCount = document.querySelector("#participant-count");
+const roomLabel = document.querySelector("#room-label");
+const roomEntryOpenButton = document.querySelector("#room-entry-open");
+const roomReturnMainButton = document.querySelector("#room-return-main");
+const roomEntryDialog = document.querySelector("#room-entry-dialog");
+const roomEntryForm = document.querySelector("#room-entry-form");
+const roomEntryCloseButton = document.querySelector("#room-entry-close");
+const roomEntryCode = document.querySelector("#room-entry-code");
+const roomEntrySubmitButton = document.querySelector("#room-entry-submit");
+const roomEntryError = document.querySelector("#room-entry-error");
 const usageGuide = document.querySelector("#usage-guide");
 const usageGuideOpenButton = document.querySelector("#usage-guide-open");
 const usageGuideCloseButton = document.querySelector("#usage-guide-close");
@@ -30,6 +39,7 @@ const studyMessage = document.querySelector("#study-message");
 const chatPanel = document.querySelector(".panel");
 const adminSettings = document.querySelector("#admin-settings");
 const adminSettingsToggle = document.querySelector("#admin-settings-toggle");
+const privateRoomCodesContainer = document.querySelector("#private-room-codes");
 const contentPermissionsSidebar = document.querySelector("#content-permissions-sidebar");
 const contentPermissionsCloseButton = document.querySelector("#content-permissions-close");
 const contentPermissionsBackdrop = document.querySelector(".content-permissions-backdrop");
@@ -90,6 +100,8 @@ displayName.value = anonymousName;
 let myId;
 let joined = false;
 let isAdmin = false;
+let roomId = "main";
+let privateRoomEntryPending = false;
 let socket;
 let reconnectTimer;
 let reconnectDelay = 1000;
@@ -142,7 +154,7 @@ function updateMediaPermissionControls() {
   if (mediaPostingPermissions.image) allowedTypes.push("image/*");
   if (mediaPostingPermissions.video) allowedTypes.push("video/*");
   fileInput.accept = allowedTypes.join(",");
-  fileInput.disabled = allowedTypes.length === 0;
+  fileInput.disabled = roomId !== "main" || allowedTypes.length === 0;
   mediaAttachmentOption.classList.toggle("media-disabled", allowedTypes.length === 0);
   mediaAttachmentOption.title = allowedTypes.length
     ? "写真・動画を添付（圧縮前330MB以下、アップロード50MB以下）"
@@ -162,6 +174,50 @@ function setMediaPostingPermissions(permissions) {
   updateMediaPermissionControls();
 }
 
+function updateRoomControls(name = roomId === "main" ? "メイン部屋" : `サブ部屋${roomId.slice(-1)}`) {
+  roomLabel.textContent = name;
+  const isMainRoom = roomId === "main";
+  roomEntryOpenButton.hidden = !isMainRoom;
+  roomReturnMainButton.hidden = isMainRoom;
+  attachmentMenuToggle.hidden = !isMainRoom;
+  shareButton.hidden = !isMainRoom;
+  document.querySelector("#screens").hidden = !isMainRoom;
+  mediaAttachmentOption.hidden = !isMainRoom;
+  if (!isMainRoom) {
+    fileInput.disabled = true;
+    closeAttachmentMenu();
+    closePollDialog();
+    clearSelectedFile();
+    clearReply();
+    if (screenStream) stopSharing();
+  } else {
+    updateMediaPermissionControls();
+  }
+}
+
+function renderPrivateRoomCodes(rooms) {
+  privateRoomCodesContainer.replaceChildren();
+  if (!isAdmin || !Array.isArray(rooms)) return;
+  for (const room of rooms) {
+    if (typeof room.id !== "string" || typeof room.name !== "string" ||
+        typeof room.code !== "string" || !/^\d{4}$/.test(room.code)) continue;
+    const item = document.createElement("div");
+    item.className = "private-room-code-item";
+    const name = document.createElement("strong");
+    name.textContent = room.name;
+    const code = document.createElement("code");
+    code.textContent = room.code;
+    const regenerate = document.createElement("button");
+    regenerate.type = "button";
+    regenerate.textContent = "再生成";
+    regenerate.addEventListener("click", () => {
+      send({ type: "private-room-code-regenerate", roomId: room.id });
+    });
+    item.append(name, code, regenerate);
+    privateRoomCodesContainer.append(item);
+  }
+}
+
 function openAdminSettingsSidebar() {
   if (!isAdmin) return;
   contentPermissionsHome.hidden = false;
@@ -171,6 +227,7 @@ function openAdminSettingsSidebar() {
   contentMediaSettings.hidden = true;
   runtimeCapacitySettings.hidden = true;
   contentPermissionsSidebar.hidden = false;
+  send({ type: "private-room-codes-request" });
 }
 
 function closeContentPermissions() {
@@ -489,6 +546,8 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "welcome") {
     myId = packet.id;
     isAdmin = packet.isAdmin === true;
+    roomId = packet.roomId || "main";
+    updateRoomControls(packet.roomName);
     setMediaPostingPermissions(packet.mediaPostingPermissions);
     pinNextArmed = false;
     pinRequestPending = false;
@@ -512,6 +571,30 @@ async function handleSocketMessage({ data }) {
     packet.peers.forEach((id) => knownPeerIds.add(id));
     updateParticipantCount();
     if (screenStream) packet.peers.forEach(startShare);
+  } else if (packet.type === "room-changed") {
+    roomId = packet.roomId;
+    for (const id of peers.keys()) closePeer(id);
+    knownPeerIds.clear();
+    packet.peers.forEach((id) => knownPeerIds.add(id));
+    messagesEl.replaceChildren();
+    packet.messages.forEach(renderMessage);
+    clearReply();
+    pinnedMessageId = packet.pinnedMessageId || null;
+    updatePinnedMessage();
+    updateRoomControls(packet.roomName);
+    updateLock(packet.lockedBy);
+    updateMaintenanceMode(packet.maintenanceMode);
+    updateDeleteButtons();
+    updateParticipantCount();
+    roomEntryDialog.hidden = true;
+    roomEntryCode.value = "";
+    roomEntryError.hidden = true;
+    privateRoomEntryPending = false;
+    status.textContent = packet.reason === "timeout"
+      ? "サブ部屋の利用時間が終了したため、メイン部屋に戻りました"
+      : roomId === "main" ? "メイン部屋に戻りました" : `${packet.roomName}に入りました`;
+  } else if (packet.type === "private-room-codes") {
+    renderPrivateRoomCodes(packet.rooms);
   } else if (packet.type === "color") {
     document.querySelectorAll(`.message[data-author-id="${CSS.escape(packet.authorId)}"] .bubble`)
       .forEach((bubble) => {
@@ -563,6 +646,7 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "admin-disabled") {
     isAdmin = false;
     closeContentPermissions();
+    renderPrivateRoomCodes([]);
     updateMediaPermissionControls();
     pinNextArmed = false;
     pinNextButton.hidden = true;
@@ -661,6 +745,12 @@ async function handleSocketMessage({ data }) {
       status.textContent = "画面共有の接続に失敗しました";
     }
   } else if (packet.type === "error") {
+    if (privateRoomEntryPending) {
+      privateRoomEntryPending = false;
+      roomEntrySubmitButton.disabled = false;
+      roomEntryError.textContent = packet.message;
+      roomEntryError.hidden = false;
+    }
     if (lockModeRequestPending) {
       lockModeRequestPending = false;
       bulkLockToggle.checked = lockModeActive;
@@ -1028,6 +1118,40 @@ function closeAttachmentMenu() {
 
 contentPermissionsCloseButton.addEventListener("click", closeContentPermissions);
 contentPermissionsBackdrop.addEventListener("click", closeContentPermissions);
+roomEntryOpenButton.addEventListener("click", () => {
+  if (roomId !== "main") return;
+  roomEntryError.hidden = true;
+  roomEntryDialog.hidden = false;
+  roomEntryCode.focus();
+});
+roomEntryCloseButton.addEventListener("click", () => {
+  roomEntryDialog.hidden = true;
+  privateRoomEntryPending = false;
+  roomEntrySubmitButton.disabled = false;
+});
+roomEntryDialog.addEventListener("click", (event) => {
+  if (event.target === roomEntryDialog) roomEntryDialog.hidden = true;
+});
+roomEntryCode.addEventListener("input", () => {
+  roomEntryCode.value = roomEntryCode.value.replace(/\D/g, "").slice(0, 4);
+});
+roomEntryForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (privateRoomEntryPending) return;
+  if (!send({ type: "private-room-enter", code: roomEntryCode.value })) {
+    roomEntryError.textContent = "接続が切れているため入室できません";
+    roomEntryError.hidden = false;
+    return;
+  }
+  privateRoomEntryPending = true;
+  roomEntrySubmitButton.disabled = true;
+  roomEntryError.hidden = true;
+});
+roomReturnMainButton.addEventListener("click", () => {
+  if (!send({ type: "room-return-main" })) {
+    status.textContent = "接続が切れているためメイン部屋へ戻れません";
+  }
+});
 contentPermissionsNavButton.addEventListener("click", () => {
   contentPermissionsHome.hidden = true;
   contentPermissionSettings.hidden = false;
@@ -1237,6 +1361,7 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closePollDialog();
+    roomEntryDialog.hidden = true;
     closeContentPermissions();
     closeAttachmentMenu();
   }
