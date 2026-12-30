@@ -35,14 +35,21 @@ const publicDir = path.join(__dirname, "public");
 const colors = new Set(["red", "blue", "yellow", "green", "black", "white"]);
 const clients = new Map();
 const sessions = new Map();
+const mainRoom = {
+  id: "main",
+  name: "メイン部屋",
+  code: "",
+  pendingEntrants: 0,
+};
 const privateRooms = new Map(["sub1", "sub2", "sub3"].map((id, index) => [id, {
   id,
   name: `サブ部屋${index + 1}`,
   code: "",
   messages: [],
   resetTimeout: null,
+  pendingEntrants: 0,
 }]));
-const roomCodeAttempts = new Map();
+const roomPasswordAttempts = new Map();
 let adminResumeToken = null;
 let lockOwnerId = null;
 let maintenanceMode = false;
@@ -291,37 +298,100 @@ function broadcastToRoom(roomId, data, except) {
   }
 }
 
-function createPrivateRoomCode() {
+function createRoomPassword() {
   return String(randomInt(0, 10_000)).padStart(4, "0");
 }
 
-function regeneratePrivateRoomCode(roomId) {
-  const room = privateRooms.get(roomId);
-  if (!room) throw new Error("サブ部屋が見つかりません。");
-  const usedCodes = new Set([...privateRooms.values()]
-    .filter((candidate) => candidate.id !== roomId)
-    .map((candidate) => candidate.code));
-  let code;
-  do {
-    code = createPrivateRoomCode();
-  } while (usedCodes.has(code));
-  room.code = code;
-  return code;
+function getRoom(roomId) {
+  return roomId === "main" ? mainRoom : privateRooms.get(roomId);
 }
 
-for (const roomId of privateRooms.keys()) regeneratePrivateRoomCode(roomId);
+function isRoomOccupied(roomId) {
+  const room = getRoom(roomId);
+  return Boolean(room?.pendingEntrants ||
+    [...clients.values()].some((client) => client.joined && client.roomId === roomId));
+}
 
-function getPrivateRoomCodes() {
-  return [...privateRooms.values()].map(({ id, name, code }) => ({ id, name, code }));
+function resetRoomIfEmpty(roomId) {
+  const room = getRoom(roomId);
+  if (!room || isRoomOccupied(roomId)) return;
+  clearTimeout(room.resetTimeout);
+  room.resetTimeout = null;
+  room.code = "";
+  if (roomId !== "main") room.messages = [];
 }
 
 function getRoomMessages(roomId) {
   return roomId === "main" ? getRecentMessages() : Promise.resolve(privateRooms.get(roomId)?.messages || []);
 }
 
-async function switchClientRoom(client, socket, roomId, reason, mainMessages) {
-  const room = privateRooms.get(roomId);
-  if (roomId !== "main" && !room) throw new Error("移動先の部屋が見つかりません。");
+function reserveRoomEntry(socket, client, roomId, password) {
+  const room = getRoom(roomId);
+  if (!room) {
+    sendError(socket, "移動先の部屋が見つかりません。");
+    return null;
+  }
+
+  const created = !isRoomOccupied(roomId);
+  if (created) {
+    room.code = createRoomPassword();
+  } else if (room.code !== password) {
+    let message = "この部屋に入るにはパスワードが必要です。";
+    let invalid = false;
+    if (password !== undefined) {
+      const now = Date.now();
+      let attempts = roomPasswordAttempts.get(client.remoteAddress);
+      if (!attempts || now - attempts.windowStartedAt >= 60_000) {
+        attempts = { count: 0, windowStartedAt: now, blockedUntil: 0 };
+        roomPasswordAttempts.set(client.remoteAddress, attempts);
+      }
+      if (now < attempts.blockedUntil) {
+        message = "パスワード入力に失敗したため、少し待ってから再試行してください。";
+      } else {
+        attempts.count += 1;
+        if (attempts.count >= 5) attempts.blockedUntil = now + 60_000;
+        message = "パスワードが違います。";
+        invalid = true;
+      }
+    }
+    socket.send(JSON.stringify({
+      type: "room-password-required",
+      roomId,
+      roomName: room.name,
+      resumeToken: client.resumeToken,
+      invalid,
+      message,
+    }));
+    return null;
+  }
+
+  room.pendingEntrants += 1;
+  if (password !== undefined) roomPasswordAttempts.delete(client.remoteAddress);
+  return { room, created };
+}
+
+async function enterRoom(client, socket, roomId, password, reason) {
+  if (roomId === client.roomId) return;
+  if (lockOwnerId && lockOwnerId !== client.id) {
+    sendError(socket, "ロック中は部屋を移動できません。");
+    return;
+  }
+
+  const reservation = reserveRoomEntry(socket, client, roomId, password);
+  if (!reservation) return;
+  const { room, created } = reservation;
+  try {
+    const mainMessages = roomId === "main" ? await getRecentMessages() : undefined;
+    await switchClientRoom(client, socket, roomId, reason, mainMessages, created ? room.code : null);
+  } finally {
+    room.pendingEntrants -= 1;
+    resetRoomIfEmpty(roomId);
+  }
+}
+
+async function switchClientRoom(client, socket, roomId, reason, mainMessages, roomPassword = null) {
+  const room = getRoom(roomId);
+  if (!room) throw new Error("移動先の部屋が見つかりません。");
   const previousRoomId = client.roomId;
   if (previousRoomId === roomId) return;
 
@@ -338,6 +408,7 @@ async function switchClientRoom(client, socket, roomId, reason, mainMessages) {
     roomName: room?.name || "メイン部屋",
     reason,
     messages,
+    roomPassword,
     peers: [...clients.values()]
       .filter((peer) => peer.joined && peer !== client && peer.roomId === roomId)
       .map(({ id }) => id),
@@ -347,7 +418,7 @@ async function switchClientRoom(client, socket, roomId, reason, mainMessages) {
     pinnedMessageId: roomId === "main" ? pinnedMessageId : null,
   }));
   broadcastToRoom(roomId, { type: "peer-joined", id: client.id }, socket);
-  resetPrivateRoomTimerIfEmpty(previousRoomId);
+  resetRoomIfEmpty(previousRoomId);
 }
 
 async function expirePrivateRoom(roomId) {
@@ -371,23 +442,27 @@ async function expirePrivateRoom(roomId) {
   const members = [...clients.entries()].filter(([, client]) => (
     client.joined && client.roomId === roomId
   ));
+  let mainRoomWasEmpty = members.length > 0 && !isRoomOccupied("main");
+  if (mainRoomWasEmpty) mainRoom.code = createRoomPassword();
   for (const [socket, client] of members) {
     if (socket.readyState === WebSocket.OPEN) {
-      await switchClientRoom(client, socket, "main", "timeout", mainMessages);
+      await switchClientRoom(
+        client,
+        socket,
+        "main",
+        "timeout",
+        mainMessages,
+        mainRoomWasEmpty ? mainRoom.code : null,
+      );
+      mainRoomWasEmpty = false;
     }
   }
+  resetRoomIfEmpty("main");
 }
 
 function startPrivateRoomTimer(room) {
   if (room.resetTimeout) return;
   room.resetTimeout = setTimeout(() => void expirePrivateRoom(room.id), privateRoomDurationMs);
-}
-
-function resetPrivateRoomTimerIfEmpty(roomId) {
-  const room = privateRooms.get(roomId);
-  if (!room || [...clients.values()].some((client) => client.joined && client.roomId === roomId)) return;
-  clearTimeout(room.resetTimeout);
-  room.resetTimeout = null;
 }
 
 function sendError(socket, message) {
@@ -434,7 +509,6 @@ function enableAdmin(client, socket) {
   client.isAdmin = true;
   session.isAdmin = true;
   socket.send(JSON.stringify({ type: "admin-enabled" }));
-  socket.send(JSON.stringify({ type: "private-room-codes", rooms: getPrivateRoomCodes() }));
 }
 
 function containsForbiddenWord(text) {
@@ -930,7 +1004,6 @@ async function executeSystemReset(reset) {
       clearTimeout(room.resetTimeout);
       room.resetTimeout = null;
       room.messages = [];
-      regeneratePrivateRoomCode(room.id);
     }
     lockOwnerId = null;
     maintenanceMode = false;
@@ -952,7 +1025,6 @@ async function executeSystemReset(reset) {
     }
     if (reset.adminSocket.readyState === WebSocket.OPEN) {
       reset.adminSocket.send(JSON.stringify({ type: "system-reset-complete" }));
-      reset.adminSocket.send(JSON.stringify({ type: "private-room-codes", rooms: getPrivateRoomCodes() }));
     }
   } catch (error) {
     console.error("System reset failed:", error);
@@ -1055,7 +1127,17 @@ wss.on("connection", (socket, request) => {
         }
         client.name = typeof data.name === "string" ? data.name.trim().slice(0, 24) || "ゲスト" : "ゲスト";
         client.color = colors.has(data.color) ? data.color : "white";
-        const messages = await getRoomMessages(client.roomId);
+        const reservation = reserveRoomEntry(socket, client, client.roomId, data.password);
+        if (!reservation) return;
+        let messages;
+        try {
+          messages = await getRoomMessages(client.roomId);
+        } catch (error) {
+          reservation.room.pendingEntrants -= 1;
+          resetRoomIfEmpty(client.roomId);
+          throw error;
+        }
+        reservation.room.pendingEntrants -= 1;
         client.joined = true;
         socket.send(JSON.stringify({
           type: "welcome",
@@ -1063,8 +1145,9 @@ wss.on("connection", (socket, request) => {
           resumeToken: client.resumeToken,
           isAdmin: client.isAdmin,
           roomId: client.roomId,
-          roomName: privateRooms.get(client.roomId)?.name || "メイン部屋",
+          roomName: reservation.room.name,
           messages,
+          roomPassword: reservation.created ? reservation.room.code : null,
           pinnedMessageId: client.roomId === "main" ? pinnedMessageId : null,
           lockedBy: lockOwnerId,
           maintenanceMode,
@@ -1074,9 +1157,6 @@ wss.on("connection", (socket, request) => {
             .map(({ id }) => id),
         }));
         broadcastToRoom(client.roomId, { type: "peer-joined", id: client.id }, socket);
-        if (client.isAdmin) {
-          socket.send(JSON.stringify({ type: "private-room-codes", rooms: getPrivateRoomCodes() }));
-        }
         return;
       }
 
@@ -1085,58 +1165,13 @@ wss.on("connection", (socket, request) => {
         return;
       }
 
-      if (data.type === "private-room-enter") {
-        if (typeof data.code !== "string" || !/^\d{4}$/.test(data.code)) {
-          sendError(socket, "4桁の部屋コードを入力してください。");
+      if (data.type === "room-enter") {
+        if ((data.roomId !== "main" && !privateRooms.has(data.roomId)) ||
+            (data.password !== undefined && typeof data.password !== "string")) {
+          sendError(socket, "部屋またはパスワードが無効です。");
           return;
         }
-        const now = Date.now();
-        let attempts = roomCodeAttempts.get(client.remoteAddress);
-        if (!attempts || now - attempts.windowStartedAt >= 60_000) {
-          attempts = { count: 0, windowStartedAt: now, blockedUntil: 0 };
-          roomCodeAttempts.set(client.remoteAddress, attempts);
-        }
-        if (now < attempts.blockedUntil) {
-          sendError(socket, "コード入力に失敗したため、少し待ってから再試行してください。");
-          return;
-        }
-        const room = [...privateRooms.values()].find((candidate) => candidate.code === data.code);
-        if (!room) {
-          attempts.count += 1;
-          if (attempts.count >= 5) attempts.blockedUntil = now + 60_000;
-          sendError(socket, "部屋コードが違います。");
-          return;
-        }
-        roomCodeAttempts.delete(client.remoteAddress);
-        await switchClientRoom(client, socket, room.id, "code");
-        return;
-      }
-
-      if (data.type === "room-return-main") {
-        await switchClientRoom(client, socket, "main", "manual");
-        return;
-      }
-
-      if (data.type === "private-room-codes-request") {
-        if (!client.isAdmin) {
-          sendError(socket, "サブ部屋コードは管理者だけが確認できます。");
-          return;
-        }
-        socket.send(JSON.stringify({ type: "private-room-codes", rooms: getPrivateRoomCodes() }));
-        return;
-      }
-
-      if (data.type === "private-room-code-regenerate") {
-        if (!client.isAdmin) {
-          sendError(socket, "サブ部屋コードを再生成できるのは管理者だけです。");
-          return;
-        }
-        if (typeof data.roomId !== "string" || !privateRooms.has(data.roomId)) {
-          sendError(socket, "サブ部屋が見つかりません。");
-          return;
-        }
-        regeneratePrivateRoomCode(data.roomId);
-        socket.send(JSON.stringify({ type: "private-room-codes", rooms: getPrivateRoomCodes() }));
+        await enterRoom(client, socket, data.roomId, data.password, "command");
         return;
       }
 
@@ -1389,6 +1424,13 @@ wss.on("connection", (socket, request) => {
       }
 
       if (data.type === "message") {
+        const roomCommand = typeof data.text === "string" && data.text.trim().match(/^:w([0-3])$/);
+        if (roomCommand && data.fileId === undefined &&
+            data.fileName === undefined && data.fileMime === undefined) {
+          const roomId = roomCommand[1] === "0" ? "main" : `sub${roomCommand[1]}`;
+          await enterRoom(client, socket, roomId, undefined, "command");
+          return;
+        }
         if (typeof data.text === "string" && data.text.trim() === ":/1" &&
             data.fileId === undefined && data.fileName === undefined && data.fileMime === undefined) {
           enableAdmin(client, socket);
@@ -1465,7 +1507,7 @@ wss.on("connection", (socket, request) => {
     clients.delete(socket);
     if (client.joined) {
       broadcastToRoom(client.roomId, { type: "peer-left", id: client.id });
-      resetPrivateRoomTimerIfEmpty(client.roomId);
+      resetRoomIfEmpty(client.roomId);
     }
   });
 });

@@ -36,7 +36,6 @@
             <span id="participant-count">参加中: --</span>
           </div>
           <span id="room-label">メイン部屋</span>
-          <button id="room-entry-open" class="room-action" type="button">サブ部屋に入る</button>
           <button id="room-return-main" class="room-action" type="button" hidden>メイン部屋へ戻る</button>
         </div>
       </header>
@@ -64,7 +63,7 @@
             </div>
           </div>
           <div class="composer">
-            <textarea id="text" maxlength="4000" placeholder="メッセージを入力"></textarea>
+            <textarea id="text" maxlength="4000" placeholder="メッセージ（部屋移動: :w0〜:w3）"></textarea>
             <div class="actions">
               <div id="admin-settings" class="settings-menu" hidden>
                 <button id="admin-settings-toggle" class="icon-button" type="button" aria-label="管理設定を開く" title="管理設定">
@@ -128,9 +127,9 @@
     <div id="room-entry-dialog" role="dialog" aria-modal="true" aria-labelledby="room-entry-title" hidden>
       <form id="room-entry-form" class="room-entry-card">
         <button id="room-entry-close" class="room-entry-close" type="button" aria-label="閉じる">×</button>
-        <h2 id="room-entry-title">サブ部屋に入る</h2>
-        <p class="room-entry-description">サブ部屋はテキストのみです。最初の投稿から30分後に部屋がリセットされ、メイン部屋へ戻ります。</p>
-        <label for="room-entry-code">4桁の部屋コード</label>
+        <h2 id="room-entry-title">部屋のパスワード</h2>
+        <p class="room-entry-description">空室への最初の入室はパスワード不要で、入室者に4桁のパスワードを表示します。移動はチャット欄に :w0（メイン）、:w1〜:w3（サブ）を入力してください。サブ部屋はテキスト専用で、最初の投稿から30分後または全員退室時にリセットされます。</p>
+        <label for="room-entry-code">4桁のパスワード</label>
         <input id="room-entry-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" required>
         <p id="room-entry-error" role="status" hidden></p>
         <button id="room-entry-submit" type="submit">入室する</button>
@@ -164,11 +163,6 @@
             <span><strong>管理者を終了</strong><small>この接続の管理者設定を解除</small></span>
             <span aria-hidden="true">›</span>
           </button>
-          <section class="private-room-admin">
-            <h3>サブ部屋コード</h3>
-            <p class="content-permissions-description">コードはサーバー再起動で変更されます。</p>
-            <div id="private-room-codes"></div>
-          </section>
         </div>
         <section id="block-settings" hidden>
           <button id="block-settings-back" class="content-permissions-back" type="button">‹ コンテンツ</button>

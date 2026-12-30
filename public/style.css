@@ -448,28 +448,6 @@ header {
 #content-permission-settings,
 #block-settings,
 #bulk-blocking-settings { display: grid; gap: 10px; }
-.private-room-admin { display: grid; gap: 8px; margin-top: 8px; }
-.private-room-admin h3 { margin: 4px 0; font-size: 16px; }
-.private-room-code-item {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 0;
-  border-top: 1px solid #eee;
-}
-.private-room-code-item code {
-  color: #8f1d15;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: .15em;
-}
-.private-room-code-item button {
-  padding: 6px 9px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  background: #fff;
-}
 .content-permissions-nav {
   display: flex;
   align-items: center;
