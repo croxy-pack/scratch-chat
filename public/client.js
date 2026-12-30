@@ -67,6 +67,9 @@ const runtimeCpuMeterFill = document.querySelector("#runtime-cpu-meter-fill");
 const runtimeMemoryUsage = document.querySelector("#runtime-memory-usage");
 const runtimeMemoryMeterFill = document.querySelector("#runtime-memory-meter-fill");
 const runtimeConnectionCount = document.querySelector("#runtime-connection-count");
+const runtimeSubRoomUsage = document.querySelector("#runtime-subroom-usage");
+const runtimeSubRoomMeterFill = document.querySelector("#runtime-subroom-meter-fill");
+const runtimeSubRoomDetail = document.querySelector("#runtime-subroom-detail");
 const runtimeCapacityNote = document.querySelector("#runtime-capacity-note");
 const runtimeCapacityError = document.querySelector("#runtime-capacity-error");
 const systemResetOpenButton = document.querySelector("#system-reset-open");
@@ -80,6 +83,7 @@ const systemResetStatus = document.querySelector("#system-reset-status");
 const allowViewerImages = document.querySelector("#allow-viewer-images");
 const allowViewerVideos = document.querySelector("#allow-viewer-videos");
 const mediaAttachmentOption = document.querySelector("#media-attachment-option");
+const allowSubRooms = document.querySelector("#allow-subrooms");
 const bulkLockToggle = document.querySelector("#bulk-lock-toggle");
 const bulkMaintenanceToggle = document.querySelector("#bulk-maintenance-toggle");
 const deleteAllMessagesButton = document.querySelector("#delete-all-messages");
@@ -131,6 +135,8 @@ let interactionLocked = false;
 let maintenanceModeActive = false;
 let lockModeRequestPending = false;
 let maintenanceModeRequestPending = false;
+let subRoomsEnabled = true;
+let subRoomsRequestPending = false;
 let mediaPostingPermissions = { image: true, video: true };
 let runtimeCapacityRequestPending = false;
 let systemResetConfirmTimer;
@@ -188,6 +194,16 @@ function setMediaPostingPermissions(permissions) {
   updateMediaPermissionControls();
 }
 
+function setSubRoomsEnabled(enabled) {
+  subRoomsEnabled = enabled === true;
+  allowSubRooms.checked = subRoomsEnabled;
+  allowSubRooms.disabled = !isAdmin || subRoomsRequestPending;
+  if (!subRoomsEnabled) {
+    for (const id of ["sub1", "sub2", "sub3"]) delete roomPasswords[id];
+    sessionStorage.setItem("chat-room-passwords", JSON.stringify(roomPasswords));
+  }
+}
+
 function updateRoomControls(name = roomId === "main" ? "メイン部屋" : `サブ部屋${roomId.slice(-1)}`) {
   roomLabel.textContent = name;
   const isMainRoom = roomId === "main";
@@ -206,6 +222,10 @@ function updateRoomControls(name = roomId === "main" ? "メイン部屋" : `サ�
   } else {
     updateMediaPermissionControls();
   }
+}
+
+function showRoomPassword(password) {
+  status.textContent = `作成・パス ${password}`;
 }
 
 function openAdminSettingsSidebar() {
@@ -268,6 +288,20 @@ function renderRuntimeCapacity(packet) {
       ? `上限不明（プロセスRSS ${formatRuntimeBytes(packet.memory.processRssBytes)}）`
       : "計測できません";
   runtimeConnectionCount.textContent = `${packet.connectedClients} 接続`;
+  const subRooms = packet.subRooms;
+  const subRoomDataBytes = Number.isFinite(subRooms?.estimatedDataBytes)
+    ? subRooms.estimatedDataBytes
+    : null;
+  const activeSubRoomPercent = Number.isFinite(subRooms?.activeRooms)
+    ? Math.min(100, subRooms.activeRooms / 3 * 100)
+    : 0;
+  runtimeSubRoomUsage.textContent = subRooms
+    ? `${subRooms.enabled ? "ON" : "OFF"}・${subRooms.activeRooms}/3 部屋`
+    : "計測できません";
+  runtimeSubRoomDetail.textContent = subRooms
+    ? `${subRooms.connectedClients}人・${subRooms.messageCount}件・投稿データ約${formatRuntimeBytes(subRoomDataBytes ?? 0)}`
+    : "";
+  runtimeSubRoomMeterFill.style.width = `${activeSubRoomPercent}%`;
 
   if (validHeadroom) {
     runtimeCapacityNote.textContent =
@@ -586,8 +620,9 @@ async function handleSocketMessage({ data }) {
     updateParticipantCount();
     if (screenStream) packet.peers.forEach(startShare);
     if (packet.roomPassword) {
-      status.textContent = `${packet.roomName}を作成しました。パスワード: ${packet.roomPassword}（入室する人に共有してください）`;
+      showRoomPassword(packet.roomPassword);
     }
+    setSubRoomsEnabled(packet.subRoomsEnabled);
   } else if (packet.type === "room-changed") {
     roomId = packet.roomId;
     resumeRoomId = roomId;
@@ -601,6 +636,7 @@ async function handleSocketMessage({ data }) {
     pinnedMessageId = packet.pinnedMessageId || null;
     updatePinnedMessage();
     updateRoomControls(packet.roomName);
+    setSubRoomsEnabled(packet.subRoomsEnabled);
     updateLock(packet.lockedBy);
     updateMaintenanceMode(packet.maintenanceMode);
     updateDeleteButtons();
@@ -615,7 +651,7 @@ async function handleSocketMessage({ data }) {
     if (packet.roomPassword) {
       saveRoomPassword(roomId, packet.roomPassword);
       pendingRoomPassword = "";
-      status.textContent = `${packet.roomName}を作成しました。パスワード: ${packet.roomPassword}（入室する人に共有してください）`;
+      showRoomPassword(packet.roomPassword);
     } else if (pendingRoomPassword && passwordRequiredRoomId === roomId) {
       saveRoomPassword(roomId, pendingRoomPassword);
       pendingRoomPassword = "";
@@ -679,6 +715,7 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "admin-enabled") {
     isAdmin = true;
     updateMediaPermissionControls();
+    allowSubRooms.disabled = subRoomsRequestPending;
     bulkLockToggle.disabled = false;
     bulkMaintenanceToggle.disabled = false;
     pinNextButton.hidden = false;
@@ -690,6 +727,7 @@ async function handleSocketMessage({ data }) {
     isAdmin = false;
     closeContentPermissions();
     updateMediaPermissionControls();
+    allowSubRooms.disabled = true;
     pinNextArmed = false;
     pinNextButton.hidden = true;
     pinNextButton.disabled = false;
@@ -719,6 +757,9 @@ async function handleSocketMessage({ data }) {
     updateMaintenanceMode(packet.enabled);
   } else if (packet.type === "media-permissions") {
     setMediaPostingPermissions(packet.permissions);
+  } else if (packet.type === "subrooms-setting") {
+    subRoomsRequestPending = false;
+    setSubRoomsEnabled(packet.enabled);
   } else if (packet.type === "runtime-capacity") {
     runtimeCapacityRequestPending = false;
     renderRuntimeCapacity(packet);
@@ -801,6 +842,11 @@ async function handleSocketMessage({ data }) {
     if (maintenanceModeRequestPending) {
       maintenanceModeRequestPending = false;
       bulkMaintenanceToggle.checked = maintenanceModeActive;
+    }
+    if (subRoomsRequestPending) {
+      subRoomsRequestPending = false;
+      allowSubRooms.checked = subRoomsEnabled;
+      allowSubRooms.disabled = !isAdmin;
     }
     if (systemResetRequestPending) {
       const cancelFailed = systemResetCancelPending;
@@ -1258,6 +1304,26 @@ function sendMediaPermissionChange() {
     status.textContent = "接続が切れているため設定を変更できません";
   }
 }
+
+allowSubRooms.addEventListener("change", () => {
+  const enabled = allowSubRooms.checked;
+  if (!isAdmin || subRoomsRequestPending) {
+    allowSubRooms.checked = subRoomsEnabled;
+    return;
+  }
+  if (!enabled && !confirm("サブ部屋を無効にすると、全サブ部屋の履歴とパスワードを消去し、利用中の参加者をメイン部屋へ戻します。よろしいですか？")) {
+    allowSubRooms.checked = subRoomsEnabled;
+    return;
+  }
+  subRoomsRequestPending = true;
+  allowSubRooms.disabled = true;
+  if (!send({ type: "subrooms-toggle", enabled })) {
+    subRoomsRequestPending = false;
+    allowSubRooms.checked = subRoomsEnabled;
+    allowSubRooms.disabled = !isAdmin;
+    status.textContent = "接続が切れているためサブ部屋設定を変更できません";
+  }
+});
 
 allowViewerImages.addEventListener("change", sendMediaPermissionChange);
 allowViewerVideos.addEventListener("change", sendMediaPermissionChange);

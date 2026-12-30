@@ -53,6 +53,7 @@ let adminResumeToken = null;
 let lockOwnerId = null;
 let maintenanceMode = false;
 let mediaPostingPermissions = { image: true, video: true };
+let subRoomsEnabled = true;
 let pinnedMessageId = null;
 let pendingSystemReset = null;
 let systemResetInProgress = false;
@@ -337,6 +338,10 @@ function reserveRoomEntry(socket, client, roomId, password) {
     room.pendingEntrants += 1;
     return { room, created: false };
   }
+  if (!subRoomsEnabled) {
+    sendError(socket, "サブ部屋は管理者によって無効になっています。");
+    return null;
+  }
 
   const created = !isRoomOccupied(roomId);
   if (created) {
@@ -421,6 +426,7 @@ async function switchClientRoom(client, socket, roomId, reason, mainMessages, ro
     lockedBy: lockOwnerId,
     maintenanceMode,
     mediaPostingPermissions,
+    subRoomsEnabled,
     pinnedMessageId: roomId === "main" ? pinnedMessageId : null,
   }));
   broadcastToRoom(roomId, { type: "peer-joined", id: client.id }, socket);
@@ -459,6 +465,35 @@ async function expirePrivateRoom(roomId) {
 function startPrivateRoomTimer(room) {
   if (room.resetTimeout) return;
   room.resetTimeout = setTimeout(() => void expirePrivateRoom(room.id), privateRoomDurationMs);
+}
+
+async function setSubRoomsEnabled(enabled) {
+  if (subRoomsEnabled === enabled) {
+    broadcast({ type: "subrooms-setting", enabled });
+    return;
+  }
+
+  let mainMessages;
+  if (!enabled) mainMessages = await getRecentMessages();
+  subRoomsEnabled = enabled;
+
+  if (!enabled) {
+    for (const room of privateRooms.values()) {
+      clearTimeout(room.resetTimeout);
+      room.resetTimeout = null;
+      room.code = "";
+      room.messages = [];
+    }
+    const members = [...clients.entries()].filter(([, client]) => (
+      client.joined && privateRooms.has(client.roomId)
+    ));
+    for (const [socket, client] of members) {
+      if (socket.readyState === WebSocket.OPEN) {
+        await switchClientRoom(client, socket, "main", "disabled", mainMessages);
+      }
+    }
+  }
+  broadcast({ type: "subrooms-setting", enabled });
 }
 
 function sendError(socket, message) {
@@ -658,6 +693,11 @@ async function getRuntimeCapacity() {
     ? Math.max(0, Math.round(100 - Math.max(cpuPercent, memoryPercent)))
     : null;
   const processMemory = process.memoryUsage();
+  const subRoomClients = [...clients.values()].filter((client) => (
+    client.joined && privateRooms.has(client.roomId)
+  ));
+  const subRoomMessages = [...privateRooms.values()].flatMap((room) => room.messages);
+  const subRoomDataBytes = Buffer.byteLength(JSON.stringify(subRoomMessages), "utf8");
   return {
     type: "runtime-capacity",
     headroom,
@@ -673,6 +713,14 @@ async function getRuntimeCapacity() {
       processRssBytes: processMemory.rss,
     },
     connectedClients: [...clients.values()].filter((client) => client.joined).length,
+    subRooms: {
+      enabled: subRoomsEnabled,
+      activeRooms: new Set(subRoomClients.map((client) => client.roomId)).size,
+      connectedClients: subRoomClients.length,
+      messageCount: subRoomMessages.length,
+      estimatedDataBytes: subRoomDataBytes,
+      memoryLimitBytes: resources?.memoryLimitBytes ?? null,
+    },
   };
 }
 
@@ -999,8 +1047,10 @@ async function executeSystemReset(reset) {
     for (const room of privateRooms.values()) {
       clearTimeout(room.resetTimeout);
       room.resetTimeout = null;
+      room.code = "";
       room.messages = [];
     }
+    subRoomsEnabled = true;
     lockOwnerId = null;
     maintenanceMode = false;
     reset.adminClient.pinNextMessage = false;
@@ -1011,6 +1061,10 @@ async function executeSystemReset(reset) {
       reset.adminSocket.send(JSON.stringify({ type: "lock", lockedBy: null }));
       reset.adminSocket.send(JSON.stringify({ type: "maintenance-mode", enabled: false }));
       reset.adminSocket.send(JSON.stringify({ type: "pin-next-state", enabled: false }));
+      reset.adminSocket.send(JSON.stringify({ type: "subrooms-setting", enabled: true }));
+      if (privateRooms.has(reset.adminClient.roomId)) {
+        await switchClientRoom(reset.adminClient, reset.adminSocket, "main", "reset", []);
+      }
     }
     for (const [socket] of clients) {
       if (socket === reset.adminSocket) continue;
@@ -1113,7 +1167,8 @@ wss.on("connection", (socket, request) => {
           client.id = session.id;
           client.isAdmin = session.isAdmin === true;
           client.resumeToken = data.resumeToken;
-          client.roomId = privateRooms.has(session.roomId) ? session.roomId : "main";
+          client.roomId = subRoomsEnabled && privateRooms.has(session.roomId) ? session.roomId : "main";
+          session.roomId = client.roomId;
           if (client.isAdmin) adminResumeToken ??= client.resumeToken;
         } else {
           client.id = randomUUID();
@@ -1148,6 +1203,7 @@ wss.on("connection", (socket, request) => {
           lockedBy: lockOwnerId,
           maintenanceMode,
           mediaPostingPermissions,
+          subRoomsEnabled,
           peers: [...clients.values()]
             .filter((peer) => peer.joined && peer !== client && peer.roomId === client.roomId)
             .map(({ id }) => id),
@@ -1217,6 +1273,19 @@ wss.on("connection", (socket, request) => {
         }
         mediaPostingPermissions = { image: data.image, video: data.video };
         broadcast({ type: "media-permissions", permissions: mediaPostingPermissions });
+        return;
+      }
+
+      if (data.type === "subrooms-toggle") {
+        if (!client.isAdmin) {
+          sendError(socket, "サブ部屋の許可設定は管理者だけが変更できます。");
+          return;
+        }
+        if (typeof data.enabled !== "boolean") {
+          sendError(socket, "サブ部屋の許可設定が無効です。");
+          return;
+        }
+        await setSubRoomsEnabled(data.enabled);
         return;
       }
 

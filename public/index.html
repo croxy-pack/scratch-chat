@@ -192,6 +192,10 @@
             <span><strong>メディア</strong><small>画像・動画の投稿許可</small></span>
             <span aria-hidden="true">›</span>
           </button>
+          <label class="content-permission-row">
+            <span><strong>サブ部屋</strong><small>OFFにすると履歴を消去し、全員をメイン部屋へ戻します</small></span>
+            <input id="allow-subrooms" type="checkbox" checked>
+          </label>
         </section>
         <section id="content-media-settings" hidden>
           <button id="content-media-back" class="content-permissions-back" type="button">‹ コンテンツの許可</button>
@@ -232,11 +236,17 @@
               <span>接続中</span>
               <strong id="runtime-connection-count">0 接続</strong>
             </div>
+            <div class="runtime-metric">
+              <span>サブ部屋稼働数（最大3室）</span>
+              <strong id="runtime-subroom-usage">計測中</strong>
+              <div class="runtime-metric-bar"><span id="runtime-subroom-meter-fill"></span></div>
+              <small id="runtime-subroom-detail"></small>
+            </div>
           </div>
           <button id="runtime-capacity-refresh" class="content-permissions-back" type="button">状況を更新</button>
           <button id="system-reset-open" class="system-reset-trigger" type="button">初期化してコンソールを復元させる</button>
           <section id="system-reset-confirmation" class="system-reset-panel" hidden>
-            <p class="system-reset-warning">投稿されたテキスト・画像・動画と保存済みファイル、アンケートを削除します。参加者の接続と全員の画面共有を終了し、管理者の接続だけを残します。参加者はページを再読み込みすれば再参加できます。この操作は取り消せません。</p>
+            <p class="system-reset-warning">投稿されたテキスト・画像・動画と保存済みファイル、アンケート、サブ部屋の履歴・パスワード・設定を初期化します。参加者の接続と全員の画面共有を終了し、管理者の接続だけを残します。参加者はページを再読み込みすれば再参加できます。この操作は取り消せません。</p>
             <p class="system-reset-confirm-question">本当に実行しますか？</p>
             <button id="system-reset-execute" class="system-reset-confirm-button" type="button" disabled>実行する</button>
             <button id="system-reset-confirm-cancel" class="system-reset-cancel-button" type="button">キャンセル</button>

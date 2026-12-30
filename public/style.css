@@ -179,12 +179,16 @@ header {
 #room-entry-error { margin: 0; color: #b42318; font-size: 13px; }
 #status {
   display: inline-flex;
+  max-width: 170px;
   align-items: center;
   gap: 6px;
   color: #999;
   font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
-#participant-count { color: #777; font-size: 11px; line-height: 1.2; }
+#participant-count { color: #777; font-size: 11px; line-height: 1.2; white-space: nowrap; }
 #status::before {
   width: 7px;
   height: 7px;
@@ -532,6 +536,7 @@ header {
   font-size: 13px;
 }
 .runtime-metric strong { font-size: 12px; font-weight: 500; color: #555; text-align: right; }
+.runtime-metric small { grid-column: 1 / -1; color: #777; font-size: 11px; overflow-wrap: anywhere; }
 .runtime-metric-bar {
   grid-column: 1 / -1;
   height: 8px;
@@ -548,6 +553,7 @@ header {
 }
 #runtime-cpu-meter-fill { background: #4789d4; }
 #runtime-memory-meter-fill { background: #8a72bd; }
+#runtime-subroom-meter-fill { background: #56a575; }
 .system-reset-trigger,
 .system-reset-confirm-button,
 .system-reset-cancel-button {
