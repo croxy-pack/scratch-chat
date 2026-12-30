@@ -63,7 +63,7 @@
             </div>
           </div>
           <div class="composer">
-            <textarea id="text" maxlength="4000" placeholder="メッセージ（部屋移動: :w0〜:w3）"></textarea>
+            <textarea id="text" maxlength="4000" placeholder="メッセージ（部屋移動: :0〜:3）"></textarea>
             <div class="actions">
               <div id="admin-settings" class="settings-menu" hidden>
                 <button id="admin-settings-toggle" class="icon-button" type="button" aria-label="管理設定を開く" title="管理設定">
@@ -128,7 +128,7 @@
       <form id="room-entry-form" class="room-entry-card">
         <button id="room-entry-close" class="room-entry-close" type="button" aria-label="閉じる">×</button>
         <h2 id="room-entry-title">部屋のパスワード</h2>
-        <p class="room-entry-description">空室への最初の入室はパスワード不要で、入室者に4桁のパスワードを表示します。移動はチャット欄に :w0（メイン）、:w1〜:w3（サブ）を入力してください。サブ部屋はテキスト専用で、最初の投稿から30分後または全員退室時にリセットされます。</p>
+        <p class="room-entry-description">メイン部屋はパスワード不要です。空室のサブ部屋は最初の入室者に4桁のパスワードを表示します。チャット欄に :0（メイン）、:1〜:3（サブ）を入力すると移動できます。サブ部屋はテキスト専用で、最初の投稿から30分後または全員退室時にリセットされます。</p>
         <label for="room-entry-code">4桁のパスワード</label>
         <input id="room-entry-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" required>
         <p id="room-entry-error" role="status" hidden></p>

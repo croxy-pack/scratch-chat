@@ -110,7 +110,7 @@ try {
   const storedRoomPasswords = JSON.parse(sessionStorage.getItem("chat-room-passwords") || "{}");
   if (storedRoomPasswords && typeof storedRoomPasswords === "object" && !Array.isArray(storedRoomPasswords)) {
     roomPasswords = Object.fromEntries(Object.entries(storedRoomPasswords)
-      .filter(([id, password]) => ["main", "sub1", "sub2", "sub3"].includes(id) &&
+      .filter(([id, password]) => ["sub1", "sub2", "sub3"].includes(id) &&
         typeof password === "string" && /^\d{4}$/.test(password)));
   }
 } catch {
@@ -459,7 +459,7 @@ function send(data) {
 }
 
 function saveRoomPassword(id, password) {
-  if (!["main", "sub1", "sub2", "sub3"].includes(id) ||
+  if (!["sub1", "sub2", "sub3"].includes(id) ||
       typeof password !== "string" || !/^\d{4}$/.test(password)) return;
   roomPasswords[id] = password;
   sessionStorage.setItem("chat-room-passwords", JSON.stringify(roomPasswords));
@@ -1650,7 +1650,7 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
   const file = fileInput.files[0];
   const text = textInput.value.trim();
   if (!text && !file) return;
-  const roomCommand = !file && text.match(/^:w([0-3])$/);
+  const roomCommand = !file && text.match(/^:([0-3])$/);
   if (roomCommand) {
     const targetRoomId = roomCommand[1] === "0" ? "main" : `sub${roomCommand[1]}`;
     if (!send({

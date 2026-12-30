@@ -38,7 +38,6 @@ const sessions = new Map();
 const mainRoom = {
   id: "main",
   name: "メイン部屋",
-  code: "",
   pendingEntrants: 0,
 };
 const privateRooms = new Map(["sub1", "sub2", "sub3"].map((id, index) => [id, {
@@ -317,8 +316,10 @@ function resetRoomIfEmpty(roomId) {
   if (!room || isRoomOccupied(roomId)) return;
   clearTimeout(room.resetTimeout);
   room.resetTimeout = null;
-  room.code = "";
-  if (roomId !== "main") room.messages = [];
+  if (roomId !== "main") {
+    room.code = "";
+    room.messages = [];
+  }
 }
 
 function getRoomMessages(roomId) {
@@ -330,6 +331,11 @@ function reserveRoomEntry(socket, client, roomId, password) {
   if (!room) {
     sendError(socket, "移動先の部屋が見つかりません。");
     return null;
+  }
+
+  if (roomId === "main") {
+    room.pendingEntrants += 1;
+    return { room, created: false };
   }
 
   const created = !isRoomOccupied(roomId);
@@ -442,19 +448,9 @@ async function expirePrivateRoom(roomId) {
   const members = [...clients.entries()].filter(([, client]) => (
     client.joined && client.roomId === roomId
   ));
-  let mainRoomWasEmpty = members.length > 0 && !isRoomOccupied("main");
-  if (mainRoomWasEmpty) mainRoom.code = createRoomPassword();
   for (const [socket, client] of members) {
     if (socket.readyState === WebSocket.OPEN) {
-      await switchClientRoom(
-        client,
-        socket,
-        "main",
-        "timeout",
-        mainMessages,
-        mainRoomWasEmpty ? mainRoom.code : null,
-      );
-      mainRoomWasEmpty = false;
+      await switchClientRoom(client, socket, "main", "timeout", mainMessages);
     }
   }
   resetRoomIfEmpty("main");
@@ -1424,7 +1420,7 @@ wss.on("connection", (socket, request) => {
       }
 
       if (data.type === "message") {
-        const roomCommand = typeof data.text === "string" && data.text.trim().match(/^:w([0-3])$/);
+        const roomCommand = typeof data.text === "string" && data.text.trim().match(/^:([0-3])$/);
         if (roomCommand && data.fileId === undefined &&
             data.fileName === undefined && data.fileMime === undefined) {
           const roomId = roomCommand[1] === "0" ? "main" : `sub${roomCommand[1]}`;
