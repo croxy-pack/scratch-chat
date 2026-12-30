@@ -197,7 +197,7 @@ function setMediaPostingPermissions(permissions) {
 function setSubRoomsEnabled(enabled) {
   subRoomsEnabled = enabled === true;
   allowSubRooms.checked = subRoomsEnabled;
-  allowSubRooms.disabled = !isAdmin || subRoomsRequestPending;
+  allowSubRooms.disabled = !isAdmin;
   if (!subRoomsEnabled) {
     for (const id of ["sub1", "sub2", "sub3"]) delete roomPasswords[id];
     sessionStorage.setItem("chat-room-passwords", JSON.stringify(roomPasswords));
@@ -715,7 +715,7 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "admin-enabled") {
     isAdmin = true;
     updateMediaPermissionControls();
-    allowSubRooms.disabled = subRoomsRequestPending;
+    allowSubRooms.disabled = false;
     bulkLockToggle.disabled = false;
     bulkMaintenanceToggle.disabled = false;
     pinNextButton.hidden = false;
@@ -1307,16 +1307,11 @@ function sendMediaPermissionChange() {
 
 allowSubRooms.addEventListener("change", () => {
   const enabled = allowSubRooms.checked;
-  if (!isAdmin || subRoomsRequestPending) {
-    allowSubRooms.checked = subRoomsEnabled;
-    return;
-  }
-  if (!enabled && !confirm("サブ部屋を無効にすると、全サブ部屋の履歴とパスワードを消去し、利用中の参加者をメイン部屋へ戻します。よろしいですか？")) {
+  if (!isAdmin) {
     allowSubRooms.checked = subRoomsEnabled;
     return;
   }
   subRoomsRequestPending = true;
-  allowSubRooms.disabled = true;
   if (!send({ type: "subrooms-toggle", enabled })) {
     subRoomsRequestPending = false;
     allowSubRooms.checked = subRoomsEnabled;
