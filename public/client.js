@@ -56,6 +56,14 @@ const runtimeMemoryMeterFill = document.querySelector("#runtime-memory-meter-fil
 const runtimeConnectionCount = document.querySelector("#runtime-connection-count");
 const runtimeCapacityNote = document.querySelector("#runtime-capacity-note");
 const runtimeCapacityError = document.querySelector("#runtime-capacity-error");
+const systemResetOpenButton = document.querySelector("#system-reset-open");
+const systemResetConfirmation = document.querySelector("#system-reset-confirmation");
+const systemResetExecuteButton = document.querySelector("#system-reset-execute");
+const systemResetConfirmCancelButton = document.querySelector("#system-reset-confirm-cancel");
+const systemResetCountdown = document.querySelector("#system-reset-countdown");
+const systemResetCountdownMessage = document.querySelector("#system-reset-countdown-message");
+const systemResetCountdownCancelButton = document.querySelector("#system-reset-countdown-cancel");
+const systemResetStatus = document.querySelector("#system-reset-status");
 const allowViewerImages = document.querySelector("#allow-viewer-images");
 const allowViewerVideos = document.querySelector("#allow-viewer-videos");
 const mediaAttachmentOption = document.querySelector("#media-attachment-option");
@@ -93,6 +101,11 @@ let interactionLocked = false;
 let maintenanceModeActive = false;
 let mediaPostingPermissions = { image: true, video: true };
 let runtimeCapacityRequestPending = false;
+let systemResetConfirmTimer;
+let systemResetCountdownActive = false;
+let systemResetRequestPending = false;
+let systemResetCancelPending = false;
+let resetDisconnected = false;
 let currentName = anonymousName;
 let joiningName = anonymousName;
 let selectedColor = "white";
@@ -154,6 +167,8 @@ function openContentPermissions() {
 }
 
 function closeContentPermissions() {
+  if (!systemResetConfirmation.hidden) closeSystemResetConfirmation();
+  if (systemResetCountdownActive) cancelSystemResetCountdown();
   contentPermissionsSidebar.hidden = true;
 }
 
@@ -223,6 +238,63 @@ function requestRuntimeCapacity() {
   } else {
     runtimeCapacityRequestPending = true;
   }
+}
+
+function closeSystemResetConfirmation() {
+  clearTimeout(systemResetConfirmTimer);
+  systemResetConfirmTimer = undefined;
+  systemResetConfirmation.hidden = true;
+  systemResetExecuteButton.disabled = true;
+}
+
+function openSystemResetConfirmation() {
+  if (!isAdmin || systemResetCountdownActive || systemResetRequestPending) return;
+  systemResetStatus.hidden = true;
+  systemResetConfirmation.hidden = false;
+  systemResetExecuteButton.disabled = true;
+  clearTimeout(systemResetConfirmTimer);
+  systemResetConfirmTimer = setTimeout(() => {
+    if (isAdmin && !systemResetConfirmation.hidden) systemResetExecuteButton.disabled = false;
+  }, 1500);
+}
+
+function updateSystemResetCountdown(secondsLeft) {
+  if (secondsLeft <= 0) {
+    systemResetCountdownMessage.textContent = "初期化を実行しています…";
+    systemResetCountdownCancelButton.disabled = true;
+    return;
+  }
+  const number = document.createElement("strong");
+  number.textContent = String(secondsLeft);
+  systemResetCountdownMessage.replaceChildren("初期化まであと ", number, " 秒");
+}
+
+function requestSystemReset() {
+  if (!isAdmin || systemResetExecuteButton.disabled) return;
+  if (!send({ type: "system-reset-start" })) {
+    systemResetStatus.textContent = "接続が切れているため初期化を開始できません";
+    systemResetStatus.hidden = false;
+    return;
+  }
+  closeSystemResetConfirmation();
+  systemResetCountdown.hidden = false;
+  systemResetCountdownActive = true;
+  systemResetRequestPending = true;
+  systemResetCancelPending = false;
+  systemResetCountdownCancelButton.disabled = false;
+  updateSystemResetCountdown(10);
+}
+
+function cancelSystemResetCountdown() {
+  if (!systemResetCountdownActive || systemResetCancelPending || systemResetCountdownCancelButton.disabled) return;
+  if (!send({ type: "system-reset-cancel" })) {
+    systemResetStatus.textContent = "接続が切れているため初期化を中止できません";
+    systemResetStatus.hidden = false;
+    return;
+  }
+  systemResetRequestPending = true;
+  systemResetCancelPending = true;
+  systemResetCountdownCancelButton.disabled = true;
 }
 
 function renderPollResults(poll) {
@@ -357,6 +429,11 @@ function connect() {
     knownPeerIds.clear();
     updateParticipantCount();
 
+    if (resetDisconnected) {
+      setConnectionStatus("disconnected");
+      status.textContent = "初期化により接続が終了しました。再参加するにはページを再読み込みしてください。";
+      return;
+    }
     setConnectionStatus("reconnecting");
     reconnectTimer = setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 30000);
@@ -509,6 +586,41 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "runtime-capacity") {
     runtimeCapacityRequestPending = false;
     renderRuntimeCapacity(packet);
+  } else if (packet.type === "system-reset-countdown") {
+    systemResetRequestPending = false;
+    systemResetCancelPending = false;
+    systemResetCountdownActive = true;
+    systemResetCountdown.hidden = false;
+    systemResetCountdownCancelButton.disabled = false;
+    updateSystemResetCountdown(packet.secondsLeft);
+  } else if (packet.type === "system-reset-cancelled") {
+    systemResetRequestPending = false;
+    systemResetCancelPending = false;
+    systemResetCountdownActive = false;
+    systemResetCountdown.hidden = true;
+    systemResetStatus.textContent = "初期化を中止しました";
+    systemResetStatus.hidden = false;
+  } else if (packet.type === "system-reset-complete") {
+    systemResetRequestPending = false;
+    systemResetCountdownActive = false;
+    systemResetCountdown.hidden = true;
+    systemResetConfirmation.hidden = true;
+    closePollDialog();
+    stopSharing();
+    systemResetStatus.textContent = "初期化が完了しました。管理者の接続は維持されています。";
+    systemResetStatus.hidden = false;
+  } else if (packet.type === "system-reset-failed") {
+    systemResetRequestPending = false;
+    systemResetCancelPending = false;
+    systemResetCountdownActive = false;
+    systemResetCountdown.hidden = true;
+    systemResetStatus.textContent = packet.message;
+    systemResetStatus.hidden = false;
+  } else if (packet.type === "system-reset-disconnected") {
+    resetDisconnected = true;
+    stopSharing();
+    closePollDialog();
+    status.textContent = "管理者が初期化を実行しました。ページを再読み込みすると再参加できます。";
   } else if (packet.type === "poll-list") {
     renderActivePolls(packet.polls);
   } else if (packet.type === "poll-my-votes") {
@@ -539,6 +651,19 @@ async function handleSocketMessage({ data }) {
       status.textContent = "画面共有の接続に失敗しました";
     }
   } else if (packet.type === "error") {
+    if (systemResetRequestPending) {
+      const cancelFailed = systemResetCancelPending;
+      systemResetRequestPending = false;
+      systemResetCancelPending = false;
+      if (cancelFailed) {
+        systemResetCountdownCancelButton.disabled = false;
+      } else {
+        systemResetCountdownActive = false;
+        systemResetCountdown.hidden = true;
+      }
+      systemResetStatus.textContent = packet.message;
+      systemResetStatus.hidden = false;
+    }
     if (runtimeCapacityRequestPending) {
       runtimeCapacityRequestPending = false;
       runtimeCapacityError.textContent = packet.message;
@@ -915,6 +1040,10 @@ runtimeCapacityBackButton.addEventListener("click", () => {
   contentPermissionsHome.hidden = false;
 });
 runtimeCapacityRefreshButton.addEventListener("click", requestRuntimeCapacity);
+systemResetOpenButton.addEventListener("click", openSystemResetConfirmation);
+systemResetExecuteButton.addEventListener("click", requestSystemReset);
+systemResetConfirmCancelButton.addEventListener("click", closeSystemResetConfirmation);
+systemResetCountdownCancelButton.addEventListener("click", cancelSystemResetCountdown);
 
 function sendMediaPermissionChange() {
   if (!isAdmin) {

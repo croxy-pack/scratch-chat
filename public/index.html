@@ -211,6 +211,19 @@
             </div>
           </div>
           <button id="runtime-capacity-refresh" class="content-permissions-back" type="button">状況を更新</button>
+          <button id="system-reset-open" class="system-reset-trigger" type="button">初期化してコンソールを復元させる</button>
+          <section id="system-reset-confirmation" class="system-reset-panel" hidden>
+            <p class="system-reset-warning">投稿されたテキスト・画像・動画と保存済みファイル、アンケートを削除します。参加者の接続と全員の画面共有を終了し、管理者の接続だけを残します。参加者はページを再読み込みすれば再参加できます。この操作は取り消せません。</p>
+            <p class="system-reset-confirm-question">本当に実行しますか？</p>
+            <button id="system-reset-execute" class="system-reset-confirm-button" type="button" disabled>実行する</button>
+            <button id="system-reset-confirm-cancel" class="system-reset-cancel-button" type="button">キャンセル</button>
+          </section>
+          <section id="system-reset-countdown" class="system-reset-panel" role="status" aria-live="assertive" hidden>
+            <p class="system-reset-warning">初期化の実行準備中です。カウントダウン中は中止できます。</p>
+            <p id="system-reset-countdown-message" class="system-reset-countdown-message">初期化まであと <strong>10</strong> 秒</p>
+            <button id="system-reset-countdown-cancel" class="system-reset-cancel-button" type="button">初期化を中止</button>
+          </section>
+          <p id="system-reset-status" class="system-reset-status" role="status" hidden></p>
           <p id="runtime-capacity-note" class="runtime-capacity-note"></p>
           <p id="runtime-capacity-error" class="runtime-capacity-error" role="status" hidden></p>
         </section>

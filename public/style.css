@@ -474,6 +474,51 @@ header {
 }
 #runtime-cpu-meter-fill { background: #4789d4; }
 #runtime-memory-meter-fill { background: #8a72bd; }
+.system-reset-trigger,
+.system-reset-confirm-button,
+.system-reset-cancel-button {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid #b42318;
+  border-radius: 9px;
+  font-weight: 700;
+}
+.system-reset-trigger,
+.system-reset-confirm-button {
+  color: #fff;
+  background: #b42318;
+}
+.system-reset-trigger { margin-top: 10px; padding: 11px; }
+.system-reset-trigger:hover,
+.system-reset-confirm-button:hover:not(:disabled) { background: #8f1d15; }
+.system-reset-confirm-button:disabled { cursor: not-allowed; opacity: .55; }
+.system-reset-cancel-button {
+  margin-top: 8px;
+  padding: 9px;
+  color: #9f1d18;
+  background: #fff1f0;
+}
+.system-reset-cancel-button:hover { background: #fee4e2; }
+.system-reset-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #e7a09b;
+  border-radius: 10px;
+  color: #8f1d15;
+  background: #fff1f0;
+}
+.system-reset-warning,
+.system-reset-confirm-question,
+.system-reset-countdown-message { margin: 0 0 10px; }
+.system-reset-warning,
+.system-reset-confirm-question,
+.system-reset-countdown-message,
+.system-reset-status { color: #b42318; font-weight: 700; line-height: 1.6; }
+.system-reset-warning { font-size: 13px; }
+.system-reset-confirm-question { font-size: 16px; }
+.system-reset-countdown-message { text-align: center; }
+.system-reset-countdown-message strong { font-size: 28px; }
+.system-reset-status { margin: 10px 0; font-size: 13px; }
 .runtime-capacity-note,
 .runtime-capacity-error { margin: 14px 0 0; color: #777; font-size: 12px; line-height: 1.6; }
 .runtime-capacity-error { color: #b42318; }

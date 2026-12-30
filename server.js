@@ -40,9 +40,14 @@ let lockOwnerId = null;
 let maintenanceMode = false;
 let mediaPostingPermissions = { image: true, video: true };
 let pinnedMessageId = null;
+let pendingSystemReset = null;
+let systemResetInProgress = false;
+let systemResetGeneration = 0;
+let activeStorageCreates = 0;
 const retentionMs = 72 * 60 * 60 * 1000;
 const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
 const runtimeSampleIntervalMs = 5000;
+const systemResetCountdownMs = 10_000;
 const polls = new Map();
 const maxActivePolls = 5;
 const maxUploadSize = 50 * 1024 * 1024;
@@ -110,6 +115,12 @@ function readUploadBody(request) {
 
 async function handleUploadRequest(request, response, pathname) {
   if (request.method === "POST" && pathname === "/api/upload") {
+    const uploadGeneration = systemResetGeneration;
+    if (systemResetInProgress) {
+      sendJson(response, 503, { message: "初期化中のためアップロードできません。" });
+      request.resume();
+      return;
+    }
     const contentType = (request.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
     if (!/^(image|video)\/[a-z0-9.+-]+$/.test(contentType)) {
       sendJson(response, 415, { message: "画像または動画をアップロードしてください。" });
@@ -143,12 +154,27 @@ async function handleUploadRequest(request, response, pathname) {
         sendJson(response, 400, { message: "ファイルが空です。" });
         return;
       }
-      const file = await storage.createFile({
-        bucketId: appwriteConfig.bucketId,
-        fileId: ID.unique(),
-        file: InputFile.fromBuffer(buffer, fileName),
-        permissions: ['read("any")'],
-      });
+      if (systemResetInProgress || uploadGeneration !== systemResetGeneration) {
+        sendJson(response, 503, { message: "初期化中のためアップロードできません。" });
+        return;
+      }
+      let file;
+      activeStorageCreates += 1;
+      try {
+        file = await storage.createFile({
+          bucketId: appwriteConfig.bucketId,
+          fileId: ID.unique(),
+          file: InputFile.fromBuffer(buffer, fileName),
+          permissions: ['read("any")'],
+        });
+      } finally {
+        activeStorageCreates -= 1;
+      }
+      if (systemResetInProgress || uploadGeneration !== systemResetGeneration) {
+        await deleteFileIfPresent(file.$id);
+        sendJson(response, 503, { message: "初期化中のためアップロードを中止しました。" });
+        return;
+      }
       const cleanupToken = randomUUID();
       pendingUploadTokens.set(file.$id, cleanupToken);
       sendJson(response, 201, {
@@ -700,16 +726,120 @@ async function deleteAllMessages(client) {
   broadcast({ type: "messages-cleared", authorId: client.id });
 }
 
+async function deleteAllStoredFiles() {
+  const fileIds = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await storage.listFiles({
+      bucketId: appwriteConfig.bucketId,
+      queries: [Query.limit(pageSize), Query.offset(offset)],
+      total: false,
+    });
+    fileIds.push(...result.files.map((file) => file.$id));
+    if (result.files.length < pageSize) break;
+  }
+  for (const fileId of fileIds) await deleteFileIfPresent(fileId);
+  pendingUploadTokens.clear();
+}
+
+function cancelPendingSystemReset() {
+  if (!pendingSystemReset) return false;
+  clearTimeout(pendingSystemReset.timeout);
+  clearInterval(pendingSystemReset.interval);
+  const { adminSocket } = pendingSystemReset;
+  pendingSystemReset = null;
+  if (adminSocket.readyState === WebSocket.OPEN) {
+    adminSocket.send(JSON.stringify({ type: "system-reset-cancelled" }));
+  }
+  return true;
+}
+
+async function executeSystemReset(reset) {
+  if (pendingSystemReset !== reset || reset.adminSocket.readyState !== WebSocket.OPEN ||
+      !reset.adminClient.isAdmin) return;
+  pendingSystemReset = null;
+  clearInterval(reset.interval);
+  systemResetInProgress = true;
+  systemResetGeneration += 1;
+  try {
+    await Promise.all([...clients.values()].map((client) => client.messageQueue));
+    while (activeStorageCreates > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await deleteAllMessages(reset.adminClient);
+    await deleteAllStoredFiles();
+    polls.clear();
+    lockOwnerId = null;
+    maintenanceMode = false;
+    reset.adminClient.pinNextMessage = false;
+    for (const [token, session] of sessions) {
+      if (!session.isAdmin) sessions.delete(token);
+    }
+    if (reset.adminSocket.readyState === WebSocket.OPEN) {
+      reset.adminSocket.send(JSON.stringify({ type: "lock", lockedBy: null }));
+      reset.adminSocket.send(JSON.stringify({ type: "maintenance-mode", enabled: false }));
+      reset.adminSocket.send(JSON.stringify({ type: "pin-next-state", enabled: false }));
+    }
+    for (const [socket] of clients) {
+      if (socket === reset.adminSocket) continue;
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "system-reset-disconnected" }));
+        socket.close(4001, "Site reset");
+      }
+    }
+    if (reset.adminSocket.readyState === WebSocket.OPEN) {
+      reset.adminSocket.send(JSON.stringify({ type: "system-reset-complete" }));
+    }
+  } catch (error) {
+    console.error("System reset failed:", error);
+    if (reset.adminSocket.readyState === WebSocket.OPEN) {
+      reset.adminSocket.send(JSON.stringify({
+        type: "system-reset-failed",
+        message: error.message || "初期化に失敗しました。一部のデータが削除されている可能性があります。",
+      }));
+    }
+  } finally {
+    systemResetInProgress = false;
+  }
+}
+
+function scheduleSystemReset(socket, client) {
+  if (pendingSystemReset || systemResetInProgress) {
+    sendError(socket, "初期化処理はすでに進行中です。");
+    return;
+  }
+  const reset = {
+    adminSocket: socket,
+    adminClient: client,
+    executeAt: Date.now() + systemResetCountdownMs,
+    timeout: null,
+    interval: null,
+  };
+  pendingSystemReset = reset;
+  socket.send(JSON.stringify({ type: "system-reset-countdown", secondsLeft: 10 }));
+  reset.interval = setInterval(() => {
+    if (pendingSystemReset !== reset || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({
+      type: "system-reset-countdown",
+      secondsLeft: Math.max(0, Math.ceil((reset.executeAt - Date.now()) / 1000)),
+    }));
+  }, 1000);
+  reset.timeout = setTimeout(() => {
+    void executeSystemReset(reset);
+  }, systemResetCountdownMs);
+}
+
 wss.on("connection", (socket) => {
   const client = { id: randomUUID(), name: "ゲスト", color: "white", isAdmin: false, joined: false };
   clients.set(socket, client);
 
   let messageQueue = Promise.resolve();
+  client.messageQueue = messageQueue;
   socket.on("message", (raw) => {
     messageQueue = messageQueue.then(() => processMessage(raw)).catch((error) => {
       console.error("WebSocket request failed:", error);
       sendError(socket, "処理に失敗しました。");
     });
+    client.messageQueue = messageQueue;
   });
 
   async function processMessage(raw) {
@@ -724,11 +854,20 @@ wss.on("connection", (socket) => {
       sendError(socket, "不正なメッセージです。");
       return;
     }
+    if (systemResetInProgress && data.type !== "join") {
+      sendError(socket, "初期化中のため操作できません。");
+      return;
+    }
 
     try {
       if (data.type === "join") {
         if (client.joined) return;
         const session = typeof data.resumeToken === "string" ? sessions.get(data.resumeToken) : null;
+        if (systemResetInProgress && !session?.isAdmin) {
+          socket.send(JSON.stringify({ type: "system-reset-disconnected" }));
+          socket.close(4001, "Site reset in progress");
+          return;
+        }
         if (session) {
           client.id = session.id;
           client.isAdmin = session.isAdmin === true;
@@ -778,6 +917,7 @@ wss.on("connection", (socket) => {
       if (data.type === "admin-disable") {
         const session = sessions.get(client.resumeToken);
         if (!session || !client.isAdmin || !session.isAdmin) return;
+        if (pendingSystemReset?.adminSocket === socket) cancelPendingSystemReset();
         client.isAdmin = false;
         session.isAdmin = false;
         if (adminResumeToken === client.resumeToken) adminResumeToken = null;
@@ -819,6 +959,28 @@ wss.on("connection", (socket) => {
           return;
         }
         socket.send(JSON.stringify(await getRuntimeCapacity()));
+        return;
+      }
+
+      if (data.type === "system-reset-start") {
+        if (!client.isAdmin) {
+          sendError(socket, "初期化を実行できるのは管理者だけです。");
+          return;
+        }
+        scheduleSystemReset(socket, client);
+        return;
+      }
+
+      if (data.type === "system-reset-cancel") {
+        if (!client.isAdmin) {
+          sendError(socket, "初期化を中止できるのは管理者だけです。");
+          return;
+        }
+        if (!pendingSystemReset || pendingSystemReset.adminSocket !== socket) {
+          sendError(socket, "中止できる初期化はありません。");
+          return;
+        }
+        cancelPendingSystemReset();
         return;
       }
 
@@ -996,6 +1158,7 @@ wss.on("connection", (socket) => {
   }
 
   socket.on("close", () => {
+    if (pendingSystemReset?.adminSocket === socket) cancelPendingSystemReset();
     clients.delete(socket);
     if (client.joined) {
       broadcast({ type: "peer-left", id: client.id });
