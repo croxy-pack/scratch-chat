@@ -36,9 +36,23 @@ const contentPermissionsSidebar = document.querySelector("#content-permissions-s
 const contentPermissionsCloseButton = document.querySelector("#content-permissions-close");
 const contentPermissionsBackdrop = document.querySelector(".content-permissions-backdrop");
 const contentPermissionsHome = document.querySelector("#content-permissions-home");
+const contentPermissionsNavButton = document.querySelector("#content-permissions-nav");
+const contentPermissionSettings = document.querySelector("#content-permission-settings");
 const contentMediaOpenButton = document.querySelector("#content-media-open");
 const contentMediaSettings = document.querySelector("#content-media-settings");
 const contentMediaBackButton = document.querySelector("#content-media-back");
+const contentPermissionsBackButton = document.querySelector("#content-permissions-back");
+const consoleStorageOpenButton = document.querySelector("#console-storage-open");
+const consoleStorageSettings = document.querySelector("#console-storage-settings");
+const consoleStorageBackButton = document.querySelector("#console-storage-back");
+const storageRefreshButton = document.querySelector("#storage-refresh");
+const storageHeadroom = document.querySelector("#storage-headroom");
+const storageMeter = document.querySelector(".storage-meter");
+const storageMeterFill = document.querySelector("#storage-meter-fill");
+const storageUsageTotal = document.querySelector("#storage-usage-total");
+const storageBreakdown = document.querySelector("#storage-breakdown");
+const storageUsageNote = document.querySelector("#storage-usage-note");
+const storageUsageError = document.querySelector("#storage-usage-error");
 const allowViewerImages = document.querySelector("#allow-viewer-images");
 const allowViewerVideos = document.querySelector("#allow-viewer-videos");
 const mediaAttachmentOption = document.querySelector("#media-attachment-option");
@@ -75,6 +89,7 @@ let lockModeActive = false;
 let interactionLocked = false;
 let maintenanceModeActive = false;
 let mediaPostingPermissions = { image: true, video: true };
+let storageRequestPending = false;
 let currentName = anonymousName;
 let joiningName = anonymousName;
 let selectedColor = "white";
@@ -129,12 +144,90 @@ function openContentPermissions() {
   if (!isAdmin) return;
   closeAdminSettingsMenu();
   contentPermissionsHome.hidden = false;
+  contentPermissionSettings.hidden = true;
   contentMediaSettings.hidden = true;
+  consoleStorageSettings.hidden = true;
   contentPermissionsSidebar.hidden = false;
 }
 
 function closeContentPermissions() {
   contentPermissionsSidebar.hidden = true;
+}
+
+function formatStorageBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
+
+function renderStorageUsage(packet) {
+  const headroom = Math.max(0, Math.min(100, Number(packet.headroom)));
+  const usedBytes = Number(packet.usedBytes);
+  const limitBytes = Number(packet.limitBytes);
+  if (!Number.isFinite(headroom) || !Number.isFinite(usedBytes) ||
+      !Number.isFinite(limitBytes) || limitBytes <= 0 || !Array.isArray(packet.breakdown)) {
+    storageUsageError.textContent = "ストレージ使用量の形式が不正です";
+    storageUsageError.hidden = false;
+    return;
+  }
+
+  storageHeadroom.textContent = `${headroom}%`;
+  storageMeter.setAttribute("aria-valuenow", String(headroom));
+  storageHeadroom.classList.toggle("storage-headroom-low", headroom <= 10);
+  storageMeterFill.style.width = `${headroom}%`;
+  storageMeterFill.classList.toggle("storage-meter-low", headroom <= 10);
+  storageUsageTotal.textContent = `推定使用量 ${formatStorageBytes(usedBytes)} / ${formatStorageBytes(limitBytes)}（上限目安）`;
+  storageBreakdown.replaceChildren();
+
+  const validEntries = packet.breakdown.filter((entry) =>
+    typeof entry.key === "string" && typeof entry.label === "string" &&
+    Number.isFinite(Number(entry.bytes)) && Number(entry.bytes) >= 0);
+  const compositionBar = document.createElement("div");
+  compositionBar.className = "storage-composition-bar";
+  compositionBar.setAttribute("aria-label", "機能別の推定使用量");
+  validEntries.forEach((entry) => {
+    const bytes = Number(entry.bytes);
+    const percentage = usedBytes > 0 ? bytes / usedBytes * 100 : 0;
+    const segment = document.createElement("span");
+    segment.className = `storage-segment storage-${entry.key}`;
+    segment.style.width = `${percentage}%`;
+    segment.title = `${entry.label}: ${formatStorageBytes(bytes)} (${percentage.toFixed(1)}%)`;
+    compositionBar.append(segment);
+
+    const legend = document.createElement("div");
+    legend.className = "storage-legend-item";
+    const swatch = document.createElement("span");
+    swatch.className = `storage-swatch storage-${entry.key}`;
+    const label = document.createElement("span");
+    label.textContent = entry.label;
+    const value = document.createElement("strong");
+    value.textContent = `${formatStorageBytes(bytes)} (${percentage.toFixed(1)}%)`;
+    legend.append(swatch, label, value);
+    storageBreakdown.append(legend);
+  });
+  storageBreakdown.prepend(compositionBar);
+  storageUsageNote.textContent =
+    "上限目安はAPPWRITE_STORAGE_LIMIT_BYTESの設定値（未設定ならFreeプランの2GB）です。このサイトのデータから算出した概算で、他プロジェクト分やAppwrite内部の管理領域は含みません。正確な残量はAppwriteコンソールで確認してください。非アクティブによる停止の予測値ではありません。";
+  storageUsageError.hidden = true;
+}
+
+function requestStorageUsage() {
+  if (!isAdmin) return;
+  storageUsageError.hidden = true;
+  storageUsageTotal.textContent = "使用量を読み込みます";
+  if (!send({ type: "storage-usage-request" })) {
+    storageRequestPending = false;
+    storageUsageError.textContent = "接続が切れているため使用量を取得できません";
+    storageUsageError.hidden = false;
+  } else {
+    storageRequestPending = true;
+  }
 }
 
 function renderPollResults(poll) {
@@ -418,6 +511,9 @@ async function handleSocketMessage({ data }) {
     updateMaintenanceMode(packet.enabled);
   } else if (packet.type === "media-permissions") {
     setMediaPostingPermissions(packet.permissions);
+  } else if (packet.type === "storage-usage") {
+    storageRequestPending = false;
+    renderStorageUsage(packet);
   } else if (packet.type === "poll-list") {
     renderActivePolls(packet.polls);
   } else if (packet.type === "poll-my-votes") {
@@ -448,6 +544,11 @@ async function handleSocketMessage({ data }) {
       status.textContent = "画面共有の接続に失敗しました";
     }
   } else if (packet.type === "error") {
+    if (storageRequestPending) {
+      storageRequestPending = false;
+      storageUsageError.textContent = packet.message;
+      storageUsageError.hidden = false;
+    }
     if (pinRequestPending) {
       pinRequestPending = false;
       updatePinNextButton();
@@ -792,14 +893,33 @@ function closeAdminSettingsMenu() {
 contentPermissionsOpenButton.addEventListener("click", openContentPermissions);
 contentPermissionsCloseButton.addEventListener("click", closeContentPermissions);
 contentPermissionsBackdrop.addEventListener("click", closeContentPermissions);
+contentPermissionsNavButton.addEventListener("click", () => {
+  contentPermissionsHome.hidden = true;
+  contentPermissionSettings.hidden = false;
+});
+contentPermissionsBackButton.addEventListener("click", () => {
+  contentPermissionSettings.hidden = true;
+  contentPermissionsHome.hidden = false;
+});
 contentMediaOpenButton.addEventListener("click", () => {
   contentPermissionsHome.hidden = true;
+  contentPermissionSettings.hidden = true;
   contentMediaSettings.hidden = false;
 });
 contentMediaBackButton.addEventListener("click", () => {
   contentMediaSettings.hidden = true;
+  contentPermissionSettings.hidden = false;
+});
+consoleStorageOpenButton.addEventListener("click", () => {
+  contentPermissionsHome.hidden = true;
+  consoleStorageSettings.hidden = false;
+  requestStorageUsage();
+});
+consoleStorageBackButton.addEventListener("click", () => {
+  consoleStorageSettings.hidden = true;
   contentPermissionsHome.hidden = false;
 });
+storageRefreshButton.addEventListener("click", requestStorageUsage);
 
 function sendMediaPermissionChange() {
   if (!isAdmin) {

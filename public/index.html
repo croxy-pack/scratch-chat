@@ -79,7 +79,7 @@
                   </button>
                   <button id="content-permissions-open" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.2 8 10 4.6-1.8 8-5 8-10V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
-                    <span>コンテンツの許可</span>
+                    <span>コンテンツ</span>
                   </button>
                   <button id="delete-all-messages" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></svg>
@@ -149,15 +149,27 @@
       <button class="content-permissions-backdrop" type="button" aria-label="設定を閉じる"></button>
       <aside class="content-permissions-panel" role="dialog" aria-modal="true" aria-labelledby="content-permissions-title">
         <div class="content-permissions-header">
-          <h2 id="content-permissions-title">コンテンツの許可</h2>
+          <h2 id="content-permissions-title">コンテンツ</h2>
           <button id="content-permissions-close" type="button" aria-label="設定を閉じる">×</button>
         </div>
         <div id="content-permissions-home">
+          <button id="content-permissions-nav" class="content-permissions-nav" type="button">
+            <span><strong>コンテンツの許可</strong><small>メディア投稿を管理</small></span>
+            <span aria-hidden="true">›</span>
+          </button>
+          <button id="console-storage-open" class="content-permissions-nav" type="button">
+            <span><strong>コンソールストレージ</strong><small>サイトの容量余裕度と内訳</small></span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <section id="content-permission-settings" hidden>
+          <button id="content-permissions-back" class="content-permissions-back" type="button">‹ コンテンツ</button>
+          <h3>コンテンツの許可</h3>
           <button id="content-media-open" class="content-permissions-nav" type="button">
             <span><strong>メディア</strong><small>画像・動画の投稿許可</small></span>
             <span aria-hidden="true">›</span>
           </button>
-        </div>
+        </section>
         <section id="content-media-settings" hidden>
           <button id="content-media-back" class="content-permissions-back" type="button">‹ コンテンツの許可</button>
           <h3>メディア</h3>
@@ -170,6 +182,23 @@
             <span><strong>動画</strong><small>動画の投稿を許可</small></span>
             <input id="allow-viewer-videos" type="checkbox">
           </label>
+        </section>
+        <section id="console-storage-settings" hidden>
+          <button id="console-storage-back" class="content-permissions-back" type="button">‹ コンテンツ</button>
+          <h3>コンソールストレージ</h3>
+          <p class="content-permissions-description">100は余裕あり、0は容量上限に達する目安です。</p>
+          <div class="storage-headline">
+            <strong id="storage-headroom">--</strong>
+            <span>余裕度</span>
+          </div>
+          <div class="storage-meter" role="meter" aria-label="推定ストレージ余裕度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <span id="storage-meter-fill"></span>
+          </div>
+          <p id="storage-usage-total" class="storage-usage-total">使用量を読み込みます</p>
+          <div id="storage-breakdown" class="storage-breakdown"></div>
+          <button id="storage-refresh" class="content-permissions-back" type="button">使用量を更新</button>
+          <p id="storage-usage-note" class="storage-usage-note"></p>
+          <p id="storage-usage-error" class="storage-usage-error" role="status" hidden></p>
         </section>
       </aside>
     </div>

@@ -42,6 +42,11 @@ let mediaPostingPermissions = { image: true, video: true };
 let pinnedMessageId = null;
 const retentionMs = 72 * 60 * 60 * 1000;
 const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
+const defaultStorageLimitBytes = 2 * 1000 * 1000 * 1000;
+const configuredStorageLimitBytes = Number(process.env.APPWRITE_STORAGE_LIMIT_BYTES);
+const storageLimitBytes = Number.isFinite(configuredStorageLimitBytes) && configuredStorageLimitBytes > 0
+  ? configuredStorageLimitBytes
+  : defaultStorageLimitBytes;
 const polls = new Map();
 const maxActivePolls = 5;
 const maxUploadSize = 50 * 1024 * 1024;
@@ -326,6 +331,72 @@ async function listRows(queries = []) {
     rows.push(...result.rows);
     if (result.rows.length < pageSize) return rows;
   }
+}
+
+async function getStoredFileBytes() {
+  let totalBytes = 0;
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await storage.listFiles({
+      bucketId: appwriteConfig.bucketId,
+      queries: [Query.limit(pageSize), Query.offset(offset)],
+      total: false,
+    });
+    totalBytes += result.files.reduce((total, file) => total + file.sizeOriginal, 0);
+    if (result.files.length < pageSize) return totalBytes;
+  }
+}
+
+async function getStoredMessageBytes() {
+  let textBytes = 0;
+  let metadataBytes = 0;
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await tables.listRows({
+      databaseId: appwriteConfig.databaseId,
+      tableId: appwriteConfig.tableId,
+      queries: [Query.limit(pageSize), Query.offset(offset)],
+      total: false,
+    });
+    for (const row of result.rows) {
+      textBytes += Buffer.byteLength(row.text || "") + Buffer.byteLength(row.replyTo || "");
+      metadataBytes += Buffer.byteLength(JSON.stringify({
+        id: row.$id,
+        senderId: row.senderId,
+        name: row.name,
+        color: row.color,
+        fileId: row.fileId,
+        fileName: row.fileName,
+        fileMime: row.fileMime,
+        createdAt: row.$createdAt,
+      }));
+    }
+    if (result.rows.length < pageSize) return { textBytes, metadataBytes };
+  }
+}
+
+async function getStorageUsage() {
+  const [mediaBytes, messageBytes] = await Promise.all([
+    getStoredFileBytes(),
+    getStoredMessageBytes(),
+  ]);
+  const breakdown = {
+    media: mediaBytes,
+    text: messageBytes.textBytes,
+    system: messageBytes.metadataBytes +
+      Buffer.byteLength(JSON.stringify({ mediaPostingPermissions, maintenanceMode, lockOwnerId })),
+  };
+  const usedBytes = Object.values(breakdown).reduce((total, bytes) => total + bytes, 0);
+  const headroom = Math.max(0, Math.round((1 - usedBytes / storageLimitBytes) * 100));
+  return {
+    type: "storage-usage",
+    usedBytes,
+    limitBytes: storageLimitBytes,
+    headroom,
+    breakdown: [
+      { key: "media", label: "メディア", bytes: breakdown.media },
+      { key: "text", label: "テキスト", bytes: breakdown.text },
+      { key: "system", label: "システム", bytes: breakdown.system },
+    ],
+  };
 }
 
 async function getRecentMessages() {
@@ -687,6 +758,15 @@ wss.on("connection", (socket) => {
         }
         mediaPostingPermissions = { image: data.image, video: data.video };
         broadcast({ type: "media-permissions", permissions: mediaPostingPermissions });
+        return;
+      }
+
+      if (data.type === "storage-usage-request") {
+        if (!client.isAdmin) {
+          sendError(socket, "ストレージ使用量は管理者だけが確認できます。");
+          return;
+        }
+        socket.send(JSON.stringify(await getStorageUsage()));
         return;
       }
 
