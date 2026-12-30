@@ -30,14 +30,18 @@ const studyMessage = document.querySelector("#study-message");
 const chatPanel = document.querySelector(".panel");
 const adminSettings = document.querySelector("#admin-settings");
 const adminSettingsToggle = document.querySelector("#admin-settings-toggle");
-const adminSettingsMenu = document.querySelector("#admin-settings-menu");
-const contentPermissionsOpenButton = document.querySelector("#content-permissions-open");
 const contentPermissionsSidebar = document.querySelector("#content-permissions-sidebar");
 const contentPermissionsCloseButton = document.querySelector("#content-permissions-close");
 const contentPermissionsBackdrop = document.querySelector(".content-permissions-backdrop");
 const contentPermissionsHome = document.querySelector("#content-permissions-home");
 const contentPermissionsNavButton = document.querySelector("#content-permissions-nav");
 const contentPermissionSettings = document.querySelector("#content-permission-settings");
+const blockSettingsOpenButton = document.querySelector("#block-settings-open");
+const blockSettings = document.querySelector("#block-settings");
+const blockSettingsBackButton = document.querySelector("#block-settings-back");
+const bulkBlockingOpenButton = document.querySelector("#bulk-blocking-open");
+const bulkBlockingSettings = document.querySelector("#bulk-blocking-settings");
+const bulkBlockingBackButton = document.querySelector("#bulk-blocking-back");
 const contentMediaOpenButton = document.querySelector("#content-media-open");
 const contentMediaSettings = document.querySelector("#content-media-settings");
 const contentMediaBackButton = document.querySelector("#content-media-back");
@@ -67,8 +71,8 @@ const systemResetStatus = document.querySelector("#system-reset-status");
 const allowViewerImages = document.querySelector("#allow-viewer-images");
 const allowViewerVideos = document.querySelector("#allow-viewer-videos");
 const mediaAttachmentOption = document.querySelector("#media-attachment-option");
-const adminLockToggle = document.querySelector("#admin-lock-toggle");
-const adminMaintenanceToggle = document.querySelector("#admin-maintenance-toggle");
+const bulkLockToggle = document.querySelector("#bulk-lock-toggle");
+const bulkMaintenanceToggle = document.querySelector("#bulk-maintenance-toggle");
 const deleteAllMessagesButton = document.querySelector("#delete-all-messages");
 const adminDisableButton = document.querySelector("#admin-disable");
 const pinnedMessage = document.querySelector("#pinned-message");
@@ -99,6 +103,8 @@ let pinnedMessageId = null;
 let lockModeActive = false;
 let interactionLocked = false;
 let maintenanceModeActive = false;
+let lockModeRequestPending = false;
+let maintenanceModeRequestPending = false;
 let mediaPostingPermissions = { image: true, video: true };
 let runtimeCapacityRequestPending = false;
 let systemResetConfirmTimer;
@@ -156,11 +162,12 @@ function setMediaPostingPermissions(permissions) {
   updateMediaPermissionControls();
 }
 
-function openContentPermissions() {
+function openAdminSettingsSidebar() {
   if (!isAdmin) return;
-  closeAdminSettingsMenu();
   contentPermissionsHome.hidden = false;
   contentPermissionSettings.hidden = true;
+  blockSettings.hidden = true;
+  bulkBlockingSettings.hidden = true;
   contentMediaSettings.hidden = true;
   runtimeCapacitySettings.hidden = true;
   contentPermissionsSidebar.hidden = false;
@@ -546,6 +553,8 @@ async function handleSocketMessage({ data }) {
   } else if (packet.type === "admin-enabled") {
     isAdmin = true;
     updateMediaPermissionControls();
+    bulkLockToggle.disabled = false;
+    bulkMaintenanceToggle.disabled = false;
     pinNextButton.hidden = false;
     adminSettings.hidden = false;
     updateMaintenanceMode(maintenanceModeActive);
@@ -559,7 +568,8 @@ async function handleSocketMessage({ data }) {
     pinNextButton.hidden = true;
     pinNextButton.disabled = false;
     adminSettings.hidden = true;
-    closeAdminSettingsMenu();
+    bulkLockToggle.disabled = true;
+    bulkMaintenanceToggle.disabled = true;
     updateMaintenanceMode(maintenanceModeActive);
     updateDeleteButtons();
     status.textContent = "管理者を終了しました";
@@ -651,6 +661,14 @@ async function handleSocketMessage({ data }) {
       status.textContent = "画面共有の接続に失敗しました";
     }
   } else if (packet.type === "error") {
+    if (lockModeRequestPending) {
+      lockModeRequestPending = false;
+      bulkLockToggle.checked = lockModeActive;
+    }
+    if (maintenanceModeRequestPending) {
+      maintenanceModeRequestPending = false;
+      bulkMaintenanceToggle.checked = maintenanceModeActive;
+    }
     if (systemResetRequestPending) {
       const cancelFailed = systemResetCancelPending;
       systemResetRequestPending = false;
@@ -822,11 +840,15 @@ document.addEventListener("keydown", (event) => {
 
 function updateMaintenanceMode(enabled) {
   maintenanceModeActive = enabled === true;
+  maintenanceModeRequestPending = false;
+  renderMaintenanceMode();
+}
+
+function renderMaintenanceMode() {
   document.querySelector("#maintenance-screen").hidden =
     !maintenanceModeActive || isAdmin || interactionLocked;
-  adminMaintenanceToggle.querySelector("span").textContent = maintenanceModeActive
-    ? "メンテナンスモードを終了"
-    : "メンテナンスモードを開始";
+  bulkMaintenanceToggle.checked = maintenanceModeActive;
+  bulkMaintenanceToggle.disabled = !isAdmin;
   if (maintenanceModeActive && !isAdmin) document.querySelector("#maintenance-screen").focus();
 }
 
@@ -836,18 +858,17 @@ function updateLock(lockedBy) {
   const isOwner = lockedBy === myId;
   const lockScreen = document.querySelector("#lock-screen");
   interactionLocked = isLocked && !isOwner;
+  lockModeRequestPending = false;
+  bulkLockToggle.checked = lockModeActive;
+  bulkLockToggle.disabled = !isAdmin;
   if (interactionLocked) {
     usageGuide.hidden = true;
     usageGuidePreviousFocus = undefined;
     closeAttachmentMenu();
-    closeAdminSettingsMenu();
   }
   lockScreen.hidden = !isLocked || isOwner;
   document.querySelector("#lock-indicator").hidden = !isOwner;
-  updateMaintenanceMode(maintenanceModeActive);
-  adminLockToggle.querySelector("span").textContent = lockModeActive
-    ? "ロックモードを終了"
-    : "ロックモードを開始";
+  renderMaintenanceMode();
   if (!lockScreen.hidden) lockScreen.focus();
 }
 
@@ -1005,17 +1026,27 @@ function closeAttachmentMenu() {
   attachmentMenuToggle.setAttribute("aria-expanded", "false");
 }
 
-function closeAdminSettingsMenu() {
-  adminSettingsMenu.hidden = true;
-  adminSettingsToggle.setAttribute("aria-expanded", "false");
-}
-
-contentPermissionsOpenButton.addEventListener("click", openContentPermissions);
 contentPermissionsCloseButton.addEventListener("click", closeContentPermissions);
 contentPermissionsBackdrop.addEventListener("click", closeContentPermissions);
 contentPermissionsNavButton.addEventListener("click", () => {
   contentPermissionsHome.hidden = true;
   contentPermissionSettings.hidden = false;
+});
+blockSettingsOpenButton.addEventListener("click", () => {
+  contentPermissionsHome.hidden = true;
+  blockSettings.hidden = false;
+});
+blockSettingsBackButton.addEventListener("click", () => {
+  blockSettings.hidden = true;
+  contentPermissionsHome.hidden = false;
+});
+bulkBlockingOpenButton.addEventListener("click", () => {
+  blockSettings.hidden = true;
+  bulkBlockingSettings.hidden = false;
+});
+bulkBlockingBackButton.addEventListener("click", () => {
+  bulkBlockingSettings.hidden = true;
+  blockSettings.hidden = false;
 });
 contentPermissionsBackButton.addEventListener("click", () => {
   contentPermissionSettings.hidden = true;
@@ -1066,23 +1097,37 @@ allowViewerVideos.addEventListener("change", sendMediaPermissionChange);
 adminSettingsToggle.addEventListener("click", () => {
   if (!isAdmin) return;
   closeAttachmentMenu();
-  adminSettingsMenu.hidden = !adminSettingsMenu.hidden;
-  adminSettingsToggle.setAttribute("aria-expanded", String(!adminSettingsMenu.hidden));
+  openAdminSettingsSidebar();
 });
 
-adminLockToggle.addEventListener("click", () => {
-  if (isAdmin) send({ type: "lock-toggle" });
-  closeAdminSettingsMenu();
+bulkLockToggle.addEventListener("change", () => {
+  if (!isAdmin || lockModeRequestPending) {
+    bulkLockToggle.checked = lockModeActive;
+    return;
+  }
+  lockModeRequestPending = true;
+  if (!send({ type: "lock-toggle" })) {
+    lockModeRequestPending = false;
+    bulkLockToggle.checked = lockModeActive;
+    status.textContent = "接続が切れているためロックモードを変更できません";
+  }
 });
 
-adminMaintenanceToggle.addEventListener("click", () => {
-  if (isAdmin) send({ type: "maintenance-toggle" });
-  closeAdminSettingsMenu();
+bulkMaintenanceToggle.addEventListener("change", () => {
+  if (!isAdmin || maintenanceModeRequestPending) {
+    bulkMaintenanceToggle.checked = maintenanceModeActive;
+    return;
+  }
+  maintenanceModeRequestPending = true;
+  if (!send({ type: "maintenance-toggle" })) {
+    maintenanceModeRequestPending = false;
+    bulkMaintenanceToggle.checked = maintenanceModeActive;
+    status.textContent = "接続が切れているためメンテナンスモードを変更できません";
+  }
 });
 
 adminDisableButton.addEventListener("click", () => {
   if (isAdmin) send({ type: "admin-disable" });
-  closeAdminSettingsMenu();
 });
 
 deleteAllMessagesButton.addEventListener("click", () => {
@@ -1091,14 +1136,12 @@ deleteAllMessagesButton.addEventListener("click", () => {
   if (send({ type: "delete-all-messages" })) {
     deleteAllMessagesPending = true;
     deleteAllMessagesButton.disabled = true;
-    closeAdminSettingsMenu();
   } else {
     status.textContent = "接続が切れているため削除できません";
   }
 });
 
 attachmentMenuToggle.addEventListener("click", () => {
-  closeAdminSettingsMenu();
   attachmentMenu.hidden = !attachmentMenu.hidden;
   attachmentMenuToggle.setAttribute("aria-expanded", String(!attachmentMenu.hidden));
 });
@@ -1190,14 +1233,12 @@ pinNextButton.addEventListener("click", () => {
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
   if (!event.target.closest(".attachment-menu")) closeAttachmentMenu();
-  if (!event.target.closest(".settings-menu")) closeAdminSettingsMenu();
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closePollDialog();
     closeContentPermissions();
     closeAttachmentMenu();
-    closeAdminSettingsMenu();
   }
 });
 
