@@ -298,9 +298,21 @@ function serializePoll(poll) {
 
 function enableAdmin(client, socket) {
   const session = sessions.get(client.resumeToken);
-  if (!session || adminResumeToken || session.isAdmin || client.isAdmin) {
-    sendError(socket, "管理者はすでに有効です。");
+  if (!session) {
+    sendError(socket, "管理者セッションを確認できません。ページを再読み込みしてから再試行してください。");
     return;
+  }
+
+  const activeAdmin = [...clients].find(([adminSocket, adminClient]) => (
+    adminSocket.readyState === WebSocket.OPEN && adminClient.isAdmin
+  ));
+  if (activeAdmin && activeAdmin[0] !== socket) {
+    sendError(socket, "別の接続で管理者が有効です。管理者の設定から停止するか、その接続を閉じてから再試行してください。");
+    return;
+  }
+
+  for (const [token, savedSession] of sessions) {
+    if (token !== client.resumeToken && savedSession.isAdmin) savedSession.isAdmin = false;
   }
   adminResumeToken = client.resumeToken;
   client.isAdmin = true;
