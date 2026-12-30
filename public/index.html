@@ -157,8 +157,8 @@
             <span><strong>コンテンツの許可</strong><small>メディア投稿を管理</small></span>
             <span aria-hidden="true">›</span>
           </button>
-          <button id="console-storage-open" class="content-permissions-nav" type="button">
-            <span><strong>コンソールストレージ</strong><small>サイトの容量余裕度と内訳</small></span>
+          <button id="runtime-capacity-open" class="content-permissions-nav" type="button">
+            <span><strong>サイト稼働状況</strong><small>CPU・メモリの稼働余力</small></span>
             <span aria-hidden="true">›</span>
           </button>
         </div>
@@ -183,22 +183,36 @@
             <input id="allow-viewer-videos" type="checkbox">
           </label>
         </section>
-        <section id="console-storage-settings" hidden>
-          <button id="console-storage-back" class="content-permissions-back" type="button">‹ コンテンツ</button>
-          <h3>コンソールストレージ</h3>
-          <p class="content-permissions-description">100は余裕あり、0は容量上限に達する目安です。</p>
-          <div class="storage-headline">
-            <strong id="storage-headroom">--</strong>
+        <section id="runtime-capacity-settings" hidden>
+          <button id="runtime-capacity-back" class="content-permissions-back" type="button">‹ コンテンツ</button>
+          <h3>サイト稼働状況</h3>
+          <p class="content-permissions-description">100は余裕あり、0はCPUまたはメモリの上限付近の目安です。</p>
+          <div class="runtime-headline">
+            <strong id="runtime-headroom">--</strong>
             <span>余裕度</span>
           </div>
-          <div class="storage-meter" role="meter" aria-label="推定ストレージ余裕度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-            <span id="storage-meter-fill"></span>
+          <div class="runtime-meter" role="meter" aria-label="サイト稼働余力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span id="runtime-meter-fill"></span>
           </div>
-          <p id="storage-usage-total" class="storage-usage-total">使用量を読み込みます</p>
-          <div id="storage-breakdown" class="storage-breakdown"></div>
-          <button id="storage-refresh" class="content-permissions-back" type="button">使用量を更新</button>
-          <p id="storage-usage-note" class="storage-usage-note"></p>
-          <p id="storage-usage-error" class="storage-usage-error" role="status" hidden></p>
+          <div class="runtime-metrics">
+            <div class="runtime-metric">
+              <span>CPU使用率</span>
+              <strong id="runtime-cpu-usage">計測中</strong>
+              <div class="runtime-metric-bar"><span id="runtime-cpu-meter-fill"></span></div>
+            </div>
+            <div class="runtime-metric">
+              <span>メモリ使用量</span>
+              <strong id="runtime-memory-usage">計測中</strong>
+              <div class="runtime-metric-bar"><span id="runtime-memory-meter-fill"></span></div>
+            </div>
+            <div class="runtime-metric">
+              <span>接続中</span>
+              <strong id="runtime-connection-count">0 接続</strong>
+            </div>
+          </div>
+          <button id="runtime-capacity-refresh" class="content-permissions-back" type="button">状況を更新</button>
+          <p id="runtime-capacity-note" class="runtime-capacity-note"></p>
+          <p id="runtime-capacity-error" class="runtime-capacity-error" role="status" hidden></p>
         </section>
       </aside>
     </div>

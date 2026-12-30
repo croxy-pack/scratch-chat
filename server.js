@@ -42,11 +42,7 @@ let mediaPostingPermissions = { image: true, video: true };
 let pinnedMessageId = null;
 const retentionMs = 72 * 60 * 60 * 1000;
 const keepAliveIntervalMs = 24 * 60 * 60 * 1000;
-const defaultStorageLimitBytes = 2 * 1000 * 1000 * 1000;
-const configuredStorageLimitBytes = Number(process.env.APPWRITE_STORAGE_LIMIT_BYTES);
-const storageLimitBytes = Number.isFinite(configuredStorageLimitBytes) && configuredStorageLimitBytes > 0
-  ? configuredStorageLimitBytes
-  : defaultStorageLimitBytes;
+const runtimeSampleIntervalMs = 5000;
 const polls = new Map();
 const maxActivePolls = 5;
 const maxUploadSize = 50 * 1024 * 1024;
@@ -333,69 +329,125 @@ async function listRows(queries = []) {
   }
 }
 
-async function getStoredFileBytes() {
-  let totalBytes = 0;
-  for (let offset = 0; ; offset += pageSize) {
-    const result = await storage.listFiles({
-      bucketId: appwriteConfig.bucketId,
-      queries: [Query.limit(pageSize), Query.offset(offset)],
-      total: false,
-    });
-    totalBytes += result.files.reduce((total, file) => total + file.sizeOriginal, 0);
-    if (result.files.length < pageSize) return totalBytes;
-  }
-}
-
-async function getStoredMessageBytes() {
-  let textBytes = 0;
-  let metadataBytes = 0;
-  for (let offset = 0; ; offset += pageSize) {
-    const result = await tables.listRows({
-      databaseId: appwriteConfig.databaseId,
-      tableId: appwriteConfig.tableId,
-      queries: [Query.limit(pageSize), Query.offset(offset)],
-      total: false,
-    });
-    for (const row of result.rows) {
-      textBytes += Buffer.byteLength(row.text || "") + Buffer.byteLength(row.replyTo || "");
-      metadataBytes += Buffer.byteLength(JSON.stringify({
-        id: row.$id,
-        senderId: row.senderId,
-        name: row.name,
-        color: row.color,
-        fileId: row.fileId,
-        fileName: row.fileName,
-        fileMime: row.fileMime,
-        createdAt: row.$createdAt,
-      }));
+async function readCgroupValue(paths) {
+  for (const filePath of paths) {
+    try {
+      return (await fs.promises.readFile(filePath, "utf8")).trim();
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
     }
-    if (result.rows.length < pageSize) return { textBytes, metadataBytes };
+  }
+  return null;
+}
+
+async function readRuntimeResources() {
+  const [
+    memoryCurrentText,
+    memoryLimitText,
+    cpuMaxText,
+    cpuStatText,
+    cpuUsageNanosText,
+    cpuQuotaText,
+    cpuPeriodText,
+  ] = await Promise.all([
+    readCgroupValue(["/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"]),
+    readCgroupValue(["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"]),
+    readCgroupValue(["/sys/fs/cgroup/cpu.max"]),
+    readCgroupValue(["/sys/fs/cgroup/cpu.stat"]),
+    readCgroupValue(["/sys/fs/cgroup/cpuacct/cpuacct.usage", "/sys/fs/cgroup/cpu,cpuacct/cpuacct.usage"]),
+    readCgroupValue(["/sys/fs/cgroup/cpu/cpu.cfs_quota_us", "/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_quota_us"]),
+    readCgroupValue(["/sys/fs/cgroup/cpu/cpu.cfs_period_us", "/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_period_us"]),
+  ]);
+
+  const memoryCurrent = Number(memoryCurrentText);
+  const rawMemoryLimit = Number(memoryLimitText);
+  const memoryLimit = memoryLimitText && memoryLimitText !== "max" &&
+    Number.isFinite(rawMemoryLimit) && rawMemoryLimit > 0 && rawMemoryLimit < Number.MAX_SAFE_INTEGER
+    ? rawMemoryLimit
+    : null;
+
+  let cpuQuotaCores = null;
+  if (cpuMaxText) {
+    const [quotaText, periodText] = cpuMaxText.split(/\s+/);
+    const quota = Number(quotaText);
+    const period = Number(periodText);
+    if (quotaText !== "max" && quota > 0 && period > 0) cpuQuotaCores = quota / period;
+  } else {
+    const quota = Number(cpuQuotaText);
+    const period = Number(cpuPeriodText);
+    if (quota > 0 && period > 0) cpuQuotaCores = quota / period;
+  }
+
+  let cpuUsageMicros = cpuUsageNanosText === null ? null : Number(cpuUsageNanosText) / 1000;
+  if (cpuStatText) {
+    const usageLine = cpuStatText.split("\n").find((line) => line.startsWith("usage_usec "));
+    cpuUsageMicros = usageLine ? Number(usageLine.split(/\s+/)[1]) : null;
+  }
+
+  return {
+    memoryUsedBytes: Number.isFinite(memoryCurrent) && memoryCurrent >= 0 ? memoryCurrent : null,
+    memoryLimitBytes: memoryLimit,
+    cpuUsageMicros: Number.isFinite(cpuUsageMicros) && cpuUsageMicros >= 0 ? cpuUsageMicros : null,
+    cpuQuotaCores,
+  };
+}
+
+let previousCpuSample = null;
+let latestRuntimeResources = null;
+let runtimeCpuPercent = null;
+let runtimeResourceSampledAt = null;
+let runtimeSampleRunning = false;
+
+async function sampleRuntimeResources() {
+  if (runtimeSampleRunning) return;
+  runtimeSampleRunning = true;
+  try {
+    const current = await readRuntimeResources();
+    latestRuntimeResources = current;
+    const sampledAt = process.hrtime.bigint();
+    if (previousCpuSample && current.cpuUsageMicros !== null && current.cpuQuotaCores) {
+      const elapsedMicros = Number(sampledAt - previousCpuSample.sampledAt) / 1000;
+      const usedMicros = current.cpuUsageMicros - previousCpuSample.usageMicros;
+      if (elapsedMicros > 0 && usedMicros >= 0) {
+        runtimeCpuPercent = Math.min(100, Math.max(0, usedMicros / elapsedMicros / current.cpuQuotaCores * 100));
+      }
+    }
+    if (current.cpuUsageMicros !== null) {
+      previousCpuSample = { usageMicros: current.cpuUsageMicros, sampledAt };
+    }
+    runtimeResourceSampledAt = new Date().toISOString();
+    return current;
+  } finally {
+    runtimeSampleRunning = false;
   }
 }
 
-async function getStorageUsage() {
-  const [mediaBytes, messageBytes] = await Promise.all([
-    getStoredFileBytes(),
-    getStoredMessageBytes(),
-  ]);
-  const breakdown = {
-    media: mediaBytes,
-    text: messageBytes.textBytes,
-    system: messageBytes.metadataBytes +
-      Buffer.byteLength(JSON.stringify({ mediaPostingPermissions, maintenanceMode, lockOwnerId })),
-  };
-  const usedBytes = Object.values(breakdown).reduce((total, bytes) => total + bytes, 0);
-  const headroom = Math.max(0, Math.round((1 - usedBytes / storageLimitBytes) * 100));
+async function getRuntimeCapacity() {
+  const sampledResources = await sampleRuntimeResources();
+  const resources = sampledResources || latestRuntimeResources;
+  const memoryPercent = resources?.memoryUsedBytes !== null && resources?.memoryLimitBytes
+    ? Math.min(100, resources.memoryUsedBytes / resources.memoryLimitBytes * 100)
+    : null;
+  const cpuPercent = runtimeCpuPercent;
+  const headroom = cpuPercent !== null && memoryPercent !== null
+    ? Math.max(0, Math.round(100 - Math.max(cpuPercent, memoryPercent)))
+    : null;
+  const processMemory = process.memoryUsage();
   return {
-    type: "storage-usage",
-    usedBytes,
-    limitBytes: storageLimitBytes,
+    type: "runtime-capacity",
     headroom,
-    breakdown: [
-      { key: "media", label: "メディア", bytes: breakdown.media },
-      { key: "text", label: "テキスト", bytes: breakdown.text },
-      { key: "system", label: "システム", bytes: breakdown.system },
-    ],
+    sampledAt: runtimeResourceSampledAt,
+    cpu: {
+      usagePercent: cpuPercent,
+      quotaCores: resources?.cpuQuotaCores ?? null,
+    },
+    memory: {
+      usedBytes: resources?.memoryUsedBytes ?? null,
+      limitBytes: resources?.memoryLimitBytes ?? null,
+      usagePercent: memoryPercent,
+      processRssBytes: processMemory.rss,
+    },
+    connectedClients: [...clients.values()].filter((client) => client.joined).length,
   };
 }
 
@@ -761,12 +813,12 @@ wss.on("connection", (socket) => {
         return;
       }
 
-      if (data.type === "storage-usage-request") {
+      if (data.type === "runtime-capacity-request") {
         if (!client.isAdmin) {
-          sendError(socket, "ストレージ使用量は管理者だけが確認できます。");
+          sendError(socket, "サイト稼働状況は管理者だけが確認できます。");
           return;
         }
-        socket.send(JSON.stringify(await getStorageUsage()));
+        socket.send(JSON.stringify(await getRuntimeCapacity()));
         return;
       }
 
@@ -953,6 +1005,14 @@ wss.on("connection", (socket) => {
 
 void deleteExpiredMessages();
 void keepAppwriteAlive();
+void sampleRuntimeResources().catch((error) => {
+  console.error("Runtime resource sampling failed:", error);
+});
+setInterval(() => {
+  void sampleRuntimeResources().catch((error) => {
+    console.error("Runtime resource sampling failed:", error);
+  });
+}, runtimeSampleIntervalMs);
 setInterval(() => {
   void deleteExpiredMessages();
   void keepAppwriteAlive();

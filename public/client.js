@@ -42,17 +42,20 @@ const contentMediaOpenButton = document.querySelector("#content-media-open");
 const contentMediaSettings = document.querySelector("#content-media-settings");
 const contentMediaBackButton = document.querySelector("#content-media-back");
 const contentPermissionsBackButton = document.querySelector("#content-permissions-back");
-const consoleStorageOpenButton = document.querySelector("#console-storage-open");
-const consoleStorageSettings = document.querySelector("#console-storage-settings");
-const consoleStorageBackButton = document.querySelector("#console-storage-back");
-const storageRefreshButton = document.querySelector("#storage-refresh");
-const storageHeadroom = document.querySelector("#storage-headroom");
-const storageMeter = document.querySelector(".storage-meter");
-const storageMeterFill = document.querySelector("#storage-meter-fill");
-const storageUsageTotal = document.querySelector("#storage-usage-total");
-const storageBreakdown = document.querySelector("#storage-breakdown");
-const storageUsageNote = document.querySelector("#storage-usage-note");
-const storageUsageError = document.querySelector("#storage-usage-error");
+const runtimeCapacityOpenButton = document.querySelector("#runtime-capacity-open");
+const runtimeCapacitySettings = document.querySelector("#runtime-capacity-settings");
+const runtimeCapacityBackButton = document.querySelector("#runtime-capacity-back");
+const runtimeCapacityRefreshButton = document.querySelector("#runtime-capacity-refresh");
+const runtimeHeadroom = document.querySelector("#runtime-headroom");
+const runtimeMeter = document.querySelector(".runtime-meter");
+const runtimeMeterFill = document.querySelector("#runtime-meter-fill");
+const runtimeCpuUsage = document.querySelector("#runtime-cpu-usage");
+const runtimeCpuMeterFill = document.querySelector("#runtime-cpu-meter-fill");
+const runtimeMemoryUsage = document.querySelector("#runtime-memory-usage");
+const runtimeMemoryMeterFill = document.querySelector("#runtime-memory-meter-fill");
+const runtimeConnectionCount = document.querySelector("#runtime-connection-count");
+const runtimeCapacityNote = document.querySelector("#runtime-capacity-note");
+const runtimeCapacityError = document.querySelector("#runtime-capacity-error");
 const allowViewerImages = document.querySelector("#allow-viewer-images");
 const allowViewerVideos = document.querySelector("#allow-viewer-videos");
 const mediaAttachmentOption = document.querySelector("#media-attachment-option");
@@ -89,7 +92,7 @@ let lockModeActive = false;
 let interactionLocked = false;
 let maintenanceModeActive = false;
 let mediaPostingPermissions = { image: true, video: true };
-let storageRequestPending = false;
+let runtimeCapacityRequestPending = false;
 let currentName = anonymousName;
 let joiningName = anonymousName;
 let selectedColor = "white";
@@ -146,7 +149,7 @@ function openContentPermissions() {
   contentPermissionsHome.hidden = false;
   contentPermissionSettings.hidden = true;
   contentMediaSettings.hidden = true;
-  consoleStorageSettings.hidden = true;
+  runtimeCapacitySettings.hidden = true;
   contentPermissionsSidebar.hidden = false;
 }
 
@@ -154,7 +157,7 @@ function closeContentPermissions() {
   contentPermissionsSidebar.hidden = true;
 }
 
-function formatStorageBytes(bytes) {
+function formatRuntimeBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB", "TB"];
   let value = bytes / 1024;
@@ -166,67 +169,59 @@ function formatStorageBytes(bytes) {
   return `${value.toFixed(1)} ${units[unit]}`;
 }
 
-function renderStorageUsage(packet) {
-  const headroom = Math.max(0, Math.min(100, Number(packet.headroom)));
-  const usedBytes = Number(packet.usedBytes);
-  const limitBytes = Number(packet.limitBytes);
-  if (!Number.isFinite(headroom) || !Number.isFinite(usedBytes) ||
-      !Number.isFinite(limitBytes) || limitBytes <= 0 || !Array.isArray(packet.breakdown)) {
-    storageUsageError.textContent = "ストレージ使用量の形式が不正です";
-    storageUsageError.hidden = false;
-    return;
+function renderRuntimeCapacity(packet) {
+  const headroom = packet.headroom;
+  const cpuPercent = packet.cpu?.usagePercent;
+  const memoryPercent = packet.memory?.usagePercent;
+  const validHeadroom = Number.isFinite(headroom) && headroom >= 0 && headroom <= 100;
+  const validCpu = Number.isFinite(cpuPercent) && cpuPercent >= 0;
+  const validMemory = Number.isFinite(memoryPercent) && memoryPercent >= 0;
+
+  runtimeHeadroom.textContent = validHeadroom ? `${Math.round(headroom)}%` : "--";
+  if (validHeadroom) {
+    runtimeMeter.setAttribute("aria-valuenow", String(Math.round(headroom)));
+    runtimeMeter.setAttribute("aria-valuetext", `${Math.round(headroom)}%の稼働余力`);
+  } else {
+    runtimeMeter.removeAttribute("aria-valuenow");
+    runtimeMeter.setAttribute("aria-valuetext", "計測できません");
   }
+  runtimeHeadroom.classList.toggle("runtime-headroom-low", validHeadroom && headroom <= 10);
+  runtimeMeterFill.style.width = `${validHeadroom ? headroom : 0}%`;
+  runtimeMeterFill.classList.toggle("runtime-meter-low", validHeadroom && headroom <= 10);
 
-  storageHeadroom.textContent = `${headroom}%`;
-  storageMeter.setAttribute("aria-valuenow", String(headroom));
-  storageHeadroom.classList.toggle("storage-headroom-low", headroom <= 10);
-  storageMeterFill.style.width = `${headroom}%`;
-  storageMeterFill.classList.toggle("storage-meter-low", headroom <= 10);
-  storageUsageTotal.textContent = `推定使用量 ${formatStorageBytes(usedBytes)} / ${formatStorageBytes(limitBytes)}（上限目安）`;
-  storageBreakdown.replaceChildren();
+  runtimeCpuUsage.textContent = validCpu
+    ? `${cpuPercent.toFixed(1)}%${Number.isFinite(packet.cpu.quotaCores) ? ` / ${packet.cpu.quotaCores.toFixed(2)} core` : ""}`
+    : "計測できません";
+  runtimeCpuMeterFill.style.width = `${validCpu ? Math.min(100, cpuPercent) : 0}%`;
+  runtimeMemoryMeterFill.style.width = `${validMemory ? Math.min(100, memoryPercent) : 0}%`;
+  runtimeMemoryUsage.textContent = validMemory
+    ? `${formatRuntimeBytes(packet.memory.usedBytes)} / ${formatRuntimeBytes(packet.memory.limitBytes)} (${memoryPercent.toFixed(1)}%)`
+    : Number.isFinite(packet.memory?.processRssBytes)
+      ? `上限不明（プロセスRSS ${formatRuntimeBytes(packet.memory.processRssBytes)}）`
+      : "計測できません";
+  runtimeConnectionCount.textContent = `${packet.connectedClients} 接続`;
 
-  const validEntries = packet.breakdown.filter((entry) =>
-    typeof entry.key === "string" && typeof entry.label === "string" &&
-    Number.isFinite(Number(entry.bytes)) && Number(entry.bytes) >= 0);
-  const compositionBar = document.createElement("div");
-  compositionBar.className = "storage-composition-bar";
-  compositionBar.setAttribute("aria-label", "機能別の推定使用量");
-  validEntries.forEach((entry) => {
-    const bytes = Number(entry.bytes);
-    const percentage = usedBytes > 0 ? bytes / usedBytes * 100 : 0;
-    const segment = document.createElement("span");
-    segment.className = `storage-segment storage-${entry.key}`;
-    segment.style.width = `${percentage}%`;
-    segment.title = `${entry.label}: ${formatStorageBytes(bytes)} (${percentage.toFixed(1)}%)`;
-    compositionBar.append(segment);
-
-    const legend = document.createElement("div");
-    legend.className = "storage-legend-item";
-    const swatch = document.createElement("span");
-    swatch.className = `storage-swatch storage-${entry.key}`;
-    const label = document.createElement("span");
-    label.textContent = entry.label;
-    const value = document.createElement("strong");
-    value.textContent = `${formatStorageBytes(bytes)} (${percentage.toFixed(1)}%)`;
-    legend.append(swatch, label, value);
-    storageBreakdown.append(legend);
-  });
-  storageBreakdown.prepend(compositionBar);
-  storageUsageNote.textContent =
-    "上限目安はAPPWRITE_STORAGE_LIMIT_BYTESの設定値（未設定ならFreeプランの2GB）です。このサイトのデータから算出した概算で、他プロジェクト分やAppwrite内部の管理領域は含みません。正確な残量はAppwriteコンソールで確認してください。非アクティブによる停止の予測値ではありません。";
-  storageUsageError.hidden = true;
+  if (validHeadroom) {
+    runtimeCapacityNote.textContent =
+      "余裕度はコンテナのCPU・メモリ使用率のうち高い方から算出した目安です。Render/Appwriteのプラン上限や外部サービスの状態は含みません。";
+    runtimeCapacityError.hidden = true;
+  } else {
+    runtimeCapacityNote.textContent =
+      "実行環境からCPUまたはメモリの上限を取得できないため、正確な余裕度を表示できません。表示可能な使用状況だけを示しています。";
+    runtimeCapacityError.hidden = false;
+    runtimeCapacityError.textContent = "稼働余力を算出できません";
+  }
 }
 
-function requestStorageUsage() {
+function requestRuntimeCapacity() {
   if (!isAdmin) return;
-  storageUsageError.hidden = true;
-  storageUsageTotal.textContent = "使用量を読み込みます";
-  if (!send({ type: "storage-usage-request" })) {
-    storageRequestPending = false;
-    storageUsageError.textContent = "接続が切れているため使用量を取得できません";
-    storageUsageError.hidden = false;
+  runtimeCapacityError.hidden = true;
+  if (!send({ type: "runtime-capacity-request" })) {
+    runtimeCapacityRequestPending = false;
+    runtimeCapacityError.textContent = "接続が切れているため稼働状況を取得できません";
+    runtimeCapacityError.hidden = false;
   } else {
-    storageRequestPending = true;
+    runtimeCapacityRequestPending = true;
   }
 }
 
@@ -511,9 +506,9 @@ async function handleSocketMessage({ data }) {
     updateMaintenanceMode(packet.enabled);
   } else if (packet.type === "media-permissions") {
     setMediaPostingPermissions(packet.permissions);
-  } else if (packet.type === "storage-usage") {
-    storageRequestPending = false;
-    renderStorageUsage(packet);
+  } else if (packet.type === "runtime-capacity") {
+    runtimeCapacityRequestPending = false;
+    renderRuntimeCapacity(packet);
   } else if (packet.type === "poll-list") {
     renderActivePolls(packet.polls);
   } else if (packet.type === "poll-my-votes") {
@@ -544,10 +539,10 @@ async function handleSocketMessage({ data }) {
       status.textContent = "画面共有の接続に失敗しました";
     }
   } else if (packet.type === "error") {
-    if (storageRequestPending) {
-      storageRequestPending = false;
-      storageUsageError.textContent = packet.message;
-      storageUsageError.hidden = false;
+    if (runtimeCapacityRequestPending) {
+      runtimeCapacityRequestPending = false;
+      runtimeCapacityError.textContent = packet.message;
+      runtimeCapacityError.hidden = false;
     }
     if (pinRequestPending) {
       pinRequestPending = false;
@@ -910,16 +905,16 @@ contentMediaBackButton.addEventListener("click", () => {
   contentMediaSettings.hidden = true;
   contentPermissionSettings.hidden = false;
 });
-consoleStorageOpenButton.addEventListener("click", () => {
+runtimeCapacityOpenButton.addEventListener("click", () => {
   contentPermissionsHome.hidden = true;
-  consoleStorageSettings.hidden = false;
-  requestStorageUsage();
+  runtimeCapacitySettings.hidden = false;
+  requestRuntimeCapacity();
 });
-consoleStorageBackButton.addEventListener("click", () => {
-  consoleStorageSettings.hidden = true;
+runtimeCapacityBackButton.addEventListener("click", () => {
+  runtimeCapacitySettings.hidden = true;
   contentPermissionsHome.hidden = false;
 });
-storageRefreshButton.addEventListener("click", requestStorageUsage);
+runtimeCapacityRefreshButton.addEventListener("click", requestRuntimeCapacity);
 
 function sendMediaPermissionChange() {
   if (!isAdmin) {
