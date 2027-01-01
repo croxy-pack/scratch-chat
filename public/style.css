@@ -529,6 +529,42 @@ header {
 #content-permission-settings,
 #block-settings,
 #bulk-blocking-settings { display: grid; gap: 10px; }
+.blocked-user-form { display: grid; gap: 6px; }
+.blocked-user-form label { color: #555; font-size: 13px; font-weight: 600; }
+.blocked-user-input-row { display: flex; gap: 8px; }
+.blocked-user-input-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font: inherit;
+}
+.blocked-user-input-row button,
+.blocked-user-remove {
+  padding: 8px 10px;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  color: #555;
+  background: #fff;
+}
+.blocked-user-input-row button { color: #fff; background: #b42318; }
+.blocked-user-input-row button:hover { background: #912018; }
+.blocked-users-empty { margin: 0; color: #858585; font-size: 13px; }
+.blocked-users-list { display: grid; gap: 6px; max-height: 180px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.blocked-users-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  color: #444;
+  overflow-wrap: anywhere;
+}
+.blocked-user-remove { flex: 0 0 auto; color: #8b1e17; }
+.blocked-user-remove:hover { background: #fff1f0; }
 .content-permissions-nav {
   display: flex;
   align-items: center;

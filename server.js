@@ -36,6 +36,7 @@ const colors = new Set(["red", "blue", "yellow", "green", "black", "white"]);
 const clients = new Map();
 const sessions = new Map();
 const messageMutationQueues = new Map();
+const blockedNamesRowId = "system-blocked-names";
 const mainRoom = {
   id: "main",
   name: "メイン部屋",
@@ -51,6 +52,7 @@ const privateRooms = new Map(["sub1", "sub2", "sub3"].map((id, index) => [id, {
 }]));
 const roomPasswordAttempts = new Map();
 let adminResumeToken = null;
+let blockedNamesCache = null;
 let lockOwnerId = null;
 let maintenanceMode = false;
 let mediaPostingPermissions = { image: true, video: true };
@@ -562,6 +564,14 @@ function sendError(socket, message) {
   }
 }
 
+function disconnectBlockedUser(socket, client) {
+  if (client.resumeToken) sessions.delete(client.resumeToken);
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "user-blocked" }));
+    socket.close(4003, "Blocked chat username");
+  }
+}
+
 function getActivePolls() {
   return [...polls.values()].filter((poll) => poll.active);
 }
@@ -685,8 +695,76 @@ async function listRows(queries = []) {
       total: false,
     });
     rows.push(...result.rows);
-    if (result.rows.length < pageSize) return rows;
+    if (result.rows.length < pageSize) {
+      return rows.filter((row) => row.$id !== blockedNamesRowId);
+    }
   }
+}
+
+function normalizeChatName(name) {
+  return name.normalize("NFKC").trim().toLocaleLowerCase("ja");
+}
+
+async function getBlockedNames() {
+  if (blockedNamesCache) return [...blockedNamesCache];
+  let row;
+  try {
+    row = await tables.getRow({
+      databaseId: appwriteConfig.databaseId,
+      tableId: appwriteConfig.tableId,
+      rowId: blockedNamesRowId,
+    });
+  } catch (error) {
+    if (isNotFound(error)) {
+      blockedNamesCache = [];
+      return [];
+    }
+    throw error;
+  }
+  let names;
+  try {
+    names = JSON.parse(row.text);
+  } catch (error) {
+    throw new Error("保存されたブロックユーザー一覧を読み取れません。", { cause: error });
+  }
+  if (!Array.isArray(names) || names.some((name) => (
+    typeof name !== "string" || !name.trim() || name.length > 24
+  ))) {
+    throw new Error("保存されたブロックユーザー一覧の形式が正しくありません。");
+  }
+  blockedNamesCache = names;
+  return [...blockedNamesCache];
+}
+
+async function saveBlockedNames(names) {
+  const serializedNames = JSON.stringify(names);
+  try {
+    await updateRow(blockedNamesRowId, { text: serializedNames });
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+    await tables.createRow({
+      databaseId: appwriteConfig.databaseId,
+      tableId: appwriteConfig.tableId,
+      rowId: blockedNamesRowId,
+      data: {
+        senderId: blockedNamesRowId,
+        name: "System",
+        color: "white",
+        text: serializedNames,
+        replyTo: "",
+        fileId: "",
+        fileName: "",
+        fileMime: "",
+      },
+    });
+  }
+  blockedNamesCache = [...names];
+}
+
+async function isBlockedChatName(name) {
+  const normalizedName = normalizeChatName(name);
+  const names = await getBlockedNames();
+  return names.some((blockedName) => normalizeChatName(blockedName) === normalizedName);
 }
 
 async function readCgroupValue(paths) {
@@ -866,6 +944,7 @@ async function deleteExpiredMessages() {
         databaseId: appwriteConfig.databaseId,
         tableId: appwriteConfig.tableId,
         queries: [
+          Query.notEqual("senderId", blockedNamesRowId),
           Query.lessThanEqual("$createdAt", cutoff),
           Query.orderAsc("$createdAt"),
           Query.limit(1),
@@ -1223,6 +1302,7 @@ async function executeSystemReset(reset) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await deleteAllMessages(reset.adminClient);
+    await saveBlockedNames([]);
     await deleteAllStoredFiles();
     polls.clear();
     for (const room of privateRooms.values()) {
@@ -1359,6 +1439,10 @@ wss.on("connection", (socket, request) => {
         }
         client.name = typeof data.name === "string" ? data.name.trim().slice(0, 24) || "ゲスト" : "ゲスト";
         client.color = colors.has(data.color) ? data.color : "white";
+        if (!client.isAdmin && await isBlockedChatName(client.name)) {
+          disconnectBlockedUser(socket, client);
+          return;
+        }
         const reservation = reserveRoomEntry(socket, client, client.roomId, data.password);
         if (!reservation) return;
         let messages;
@@ -1395,6 +1479,71 @@ wss.on("connection", (socket, request) => {
 
       if (!client.joined) {
         sendError(socket, "先にチャットへ参加してください。");
+        return;
+      }
+
+      if (!client.isAdmin && await isBlockedChatName(client.name)) {
+        disconnectBlockedUser(socket, client);
+        return;
+      }
+
+      if (data.type === "blocked-users-request") {
+        if (!client.isAdmin) {
+          sendError(socket, "ブロック設定は管理者だけが操作できます。");
+          return;
+        }
+        socket.send(JSON.stringify({ type: "blocked-users", names: await getBlockedNames() }));
+        return;
+      }
+
+      if (data.type === "block-user-add") {
+        if (!client.isAdmin) {
+          sendError(socket, "ブロック設定は管理者だけが操作できます。");
+          return;
+        }
+        const name = typeof data.name === "string" ? data.name.trim() : "";
+        if (!name || name.length > 24) {
+          sendError(socket, "チャットユーザー名を1〜24文字で入力してください。");
+          return;
+        }
+        const names = await getBlockedNames();
+        const normalizedName = normalizeChatName(name);
+        if (names.some((blockedName) => normalizeChatName(blockedName) === normalizedName)) {
+          socket.send(JSON.stringify({ type: "blocked-users", names }));
+          return;
+        }
+        if (names.length >= 100) {
+          sendError(socket, "ブロックできるユーザーは100人までです。");
+          return;
+        }
+        const updatedNames = [...names, name];
+        await saveBlockedNames(updatedNames);
+        for (const [blockedSocket, blockedClient] of clients) {
+          if (blockedClient.joined && !blockedClient.isAdmin &&
+              normalizeChatName(blockedClient.name) === normalizedName) {
+            disconnectBlockedUser(blockedSocket, blockedClient);
+          }
+        }
+        socket.send(JSON.stringify({ type: "blocked-users", names: updatedNames }));
+        return;
+      }
+
+      if (data.type === "block-user-remove") {
+        if (!client.isAdmin) {
+          sendError(socket, "ブロック設定は管理者だけが操作できます。");
+          return;
+        }
+        const name = typeof data.name === "string" ? data.name.trim() : "";
+        if (!name || name.length > 24) {
+          sendError(socket, "チャットユーザー名が正しくありません。");
+          return;
+        }
+        const normalizedName = normalizeChatName(name);
+        const updatedNames = (await getBlockedNames()).filter(
+          (blockedName) => normalizeChatName(blockedName) !== normalizedName,
+        );
+        await saveBlockedNames(updatedNames);
+        socket.send(JSON.stringify({ type: "blocked-users", names: updatedNames }));
         return;
       }
 
@@ -1653,6 +1802,10 @@ wss.on("connection", (socket, request) => {
         const name = typeof data.name === "string" ? data.name.trim().slice(0, 24) : "";
         if (!name) {
           sendError(socket, "ユーザー名を入力してください。");
+          return;
+        }
+        if (!client.isAdmin && await isBlockedChatName(name)) {
+          disconnectBlockedUser(socket, client);
           return;
         }
         if (client.roomId === "main") {

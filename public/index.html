@@ -174,6 +174,16 @@
         <section id="block-settings" hidden>
           <button id="block-settings-back" class="content-permissions-back" type="button">‹ コンテンツ</button>
           <h3>ブロック設定</h3>
+          <p class="content-permissions-description">チャットユーザー名を指定すると全ルームで入室を制限します。同じ名前の利用者も対象ですが、別名に変更されると回避されます。</p>
+          <form id="blocked-user-form" class="blocked-user-form">
+            <label for="blocked-user-name">ブロックするチャットユーザー名</label>
+            <div class="blocked-user-input-row">
+              <input id="blocked-user-name" type="text" maxlength="24" autocomplete="off" placeholder="チャットユーザー名">
+              <button id="blocked-user-submit" type="submit">ブロック</button>
+            </div>
+          </form>
+          <p id="blocked-users-empty" class="blocked-users-empty">ブロック中のユーザーはいません</p>
+          <ul id="blocked-users-list" class="blocked-users-list"></ul>
           <button id="bulk-blocking-open" class="content-permissions-nav" type="button">
             <span><strong>一斉ブロック</strong><small>チャット全体の利用を制限</small></span>
             <span aria-hidden="true">›</span>

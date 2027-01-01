@@ -51,6 +51,11 @@ const contentPermissionSettings = document.querySelector("#content-permission-se
 const blockSettingsOpenButton = document.querySelector("#block-settings-open");
 const blockSettings = document.querySelector("#block-settings");
 const blockSettingsBackButton = document.querySelector("#block-settings-back");
+const blockedUserForm = document.querySelector("#blocked-user-form");
+const blockedUserNameInput = document.querySelector("#blocked-user-name");
+const blockedUserSubmitButton = document.querySelector("#blocked-user-submit");
+const blockedUsersEmpty = document.querySelector("#blocked-users-empty");
+const blockedUsersList = document.querySelector("#blocked-users-list");
 const bulkBlockingOpenButton = document.querySelector("#bulk-blocking-open");
 const bulkBlockingSettings = document.querySelector("#bulk-blocking-settings");
 const bulkBlockingBackButton = document.querySelector("#bulk-blocking-back");
@@ -206,6 +211,8 @@ try {
 let socket;
 let reconnectTimer;
 let reconnectDelay = 1000;
+let blockedByName = false;
+let blockUserRequestPending = false;
 let resumeToken = sessionStorage.getItem("chat-resume-token");
 let pendingUploadedFileId;
 let pendingUploadCleanupToken;
@@ -575,6 +582,28 @@ function send(data) {
   return true;
 }
 
+function renderBlockedUsers(names) {
+  blockedUsersList.replaceChildren();
+  blockedUsersEmpty.hidden = names.length > 0;
+  for (const name of names) {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = name;
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "blocked-user-remove";
+    removeButton.textContent = "解除";
+    removeButton.setAttribute("aria-label", `${name}のブロックを解除`);
+    removeButton.addEventListener("click", () => {
+      if (!send({ type: "block-user-remove", name })) {
+        status.textContent = "接続が切れているためブロックを解除できません";
+      }
+    });
+    item.append(label, removeButton);
+    blockedUsersList.append(item);
+  }
+}
+
 function saveRoomPassword(id, password) {
   if (!["sub1", "sub2", "sub3"].includes(id) ||
       typeof password !== "string" || !/^\d{4}$/.test(password)) return;
@@ -583,6 +612,7 @@ function saveRoomPassword(id, password) {
 }
 
 function connect() {
+  if (blockedByName) return;
   if (socket && socket.readyState !== WebSocket.CLOSED) return;
 
   clearTimeout(reconnectTimer);
@@ -615,6 +645,11 @@ function connect() {
     if (resetDisconnected) {
       setConnectionStatus("disconnected");
       status.textContent = "初期化により接続が終了しました。再参加するにはページを再読み込みしてください。";
+      return;
+    }
+    if (blockedByName) {
+      setConnectionStatus("disconnected");
+      status.textContent = "このチャットユーザー名はブロックされています";
       return;
     }
     setConnectionStatus("reconnecting");
@@ -662,6 +697,22 @@ async function handleSocketMessage({ data }) {
   const packet = JSON.parse(data);
   if (packet.type === "heartbeat") {
     send({ type: "heartbeat-ack" });
+  } else if (packet.type === "user-blocked") {
+    blockedByName = true;
+    joined = false;
+    resumeToken = null;
+    sessionStorage.removeItem("chat-resume-token");
+    clearTimeout(reconnectTimer);
+    setConnectionStatus("disconnected");
+    status.textContent = "このチャットユーザー名はブロックされています";
+    if (socket?.readyState === WebSocket.OPEN) socket.close(4003, "Blocked chat username");
+  } else if (packet.type === "blocked-users") {
+    renderBlockedUsers(packet.names);
+    if (blockUserRequestPending) {
+      blockUserRequestPending = false;
+      blockedUserSubmitButton.disabled = false;
+      blockedUserNameInput.value = "";
+    }
   } else if (packet.type === "welcome") {
     myId = packet.id;
     isAdmin = packet.isAdmin === true;
@@ -918,6 +969,10 @@ async function handleSocketMessage({ data }) {
     messagesEl.querySelectorAll(".message-edit-form button").forEach((button) => {
       button.disabled = false;
     });
+    if (blockUserRequestPending) {
+      blockUserRequestPending = false;
+      blockedUserSubmitButton.disabled = false;
+    }
     if (privateRoomEntryPending) {
       privateRoomEntryPending = false;
       roomEntrySubmitButton.disabled = false;
@@ -1444,6 +1499,22 @@ contentPermissionsNavButton.addEventListener("click", () => {
 blockSettingsOpenButton.addEventListener("click", () => {
   contentPermissionsHome.hidden = true;
   blockSettings.hidden = false;
+  if (isAdmin) send({ type: "blocked-users-request" });
+});
+blockedUserForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!isAdmin || blockUserRequestPending) return;
+  const name = blockedUserNameInput.value.trim();
+  if (!name) {
+    blockedUserNameInput.focus();
+    return;
+  }
+  if (send({ type: "block-user-add", name })) {
+    blockUserRequestPending = true;
+    blockedUserSubmitButton.disabled = true;
+  } else {
+    status.textContent = "接続が切れているためブロックできません";
+  }
 });
 blockSettingsBackButton.addEventListener("click", () => {
   blockSettings.hidden = true;
