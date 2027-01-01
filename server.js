@@ -35,6 +35,7 @@ const publicDir = path.join(__dirname, "public");
 const colors = new Set(["red", "blue", "yellow", "green", "black", "white"]);
 const clients = new Map();
 const sessions = new Map();
+const messageMutationQueues = new Map();
 const mainRoom = {
   id: "main",
   name: "メイン部屋",
@@ -324,7 +325,14 @@ function resetRoomIfEmpty(roomId) {
 }
 
 function getRoomMessages(roomId) {
-  return roomId === "main" ? getRecentMessages() : Promise.resolve(privateRooms.get(roomId)?.messages || []);
+  return roomId === "main"
+    ? getRecentMessages()
+    : Promise.resolve((privateRooms.get(roomId)?.messages || []).map(publicPrivateRoomMessage));
+}
+
+function publicPrivateRoomMessage(message) {
+  const { _reactions, ...visibleMessage } = message;
+  return { ...visibleMessage, reactions: getReactionCounts(_reactions) };
 }
 
 function reserveRoomEntry(socket, client, roomId, password) {
@@ -408,7 +416,7 @@ async function switchClientRoom(client, socket, roomId, reason, mainMessages, ro
 
   const messages = roomId === "main"
     ? (mainMessages || await getRecentMessages())
-    : room.messages;
+    : room.messages.map(publicPrivateRoomMessage);
   broadcastToRoom(previousRoomId, { type: "peer-left", id: client.id }, socket);
   client.roomId = roomId;
   const session = sessions.get(client.resumeToken);
@@ -547,15 +555,54 @@ function containsForbiddenWord(text) {
   return normalizedForbiddenWords.some((word) => normalizedText.includes(word));
 }
 
-function rowToMessage(row) {
-  let replyTo = null;
-  if (row.replyTo) {
-    try {
-      replyTo = JSON.parse(row.replyTo);
-    } catch (error) {
-      console.error(`Invalid replyTo JSON in message ${row.$id}:`, error);
-    }
+function parseMessageMetadata(value) {
+  if (!value) return { replyTo: null, reactions: { star: [], heart: [] } };
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (error) {
+    console.error("Invalid message metadata JSON:", error);
+    return { replyTo: null, reactions: { star: [], heart: [] } };
   }
+  if (parsed?._chatMeta === 1) {
+    const reactions = parsed.reactions || {};
+    return {
+      replyTo: parsed.replyTo || null,
+      reactions: {
+        star: Array.isArray(reactions.star) ? [...new Set(reactions.star.filter((id) => typeof id === "string"))] : [],
+        heart: Array.isArray(reactions.heart) ? [...new Set(reactions.heart.filter((id) => typeof id === "string"))] : [],
+      },
+    };
+  }
+  return { replyTo: parsed, reactions: { star: [], heart: [] } };
+}
+
+function serializeMessageMetadata(replyTo, reactions) {
+  const normalizedReactions = {
+    star: [...new Set(reactions.star)],
+    heart: [...new Set(reactions.heart)],
+  };
+  if (!replyTo && normalizedReactions.star.length === 0 && normalizedReactions.heart.length === 0) return "";
+  return JSON.stringify({ _chatMeta: 1, replyTo, reactions: normalizedReactions });
+}
+
+function getReactionCounts(reactions) {
+  return { star: reactions.star.length, heart: reactions.heart.length };
+}
+
+async function withMessageMutationLock(messageId, operation) {
+  const previous = messageMutationQueues.get(messageId) || Promise.resolve();
+  const current = previous.catch(() => {}).then(operation);
+  messageMutationQueues.set(messageId, current);
+  try {
+    return await current;
+  } finally {
+    if (messageMutationQueues.get(messageId) === current) messageMutationQueues.delete(messageId);
+  }
+}
+
+function rowToMessage(row) {
+  const { replyTo, reactions } = parseMessageMetadata(row.replyTo);
   const message = {
     id: row.$id,
     authorId: row.senderId,
@@ -563,6 +610,7 @@ function rowToMessage(row) {
     color: row.color,
     text: row.text || "",
     replyTo,
+    reactions: getReactionCounts(reactions),
   };
   if (row.fileId) {
     message.attachment = {
@@ -852,13 +900,15 @@ async function renameMessages(authorId, name) {
     let update;
     if (row.senderId === authorId) update = { name };
     if (row.replyTo) {
-      try {
-        const replyTo = JSON.parse(row.replyTo);
+      const metadata = parseMessageMetadata(row.replyTo);
+      const replyTo = metadata.replyTo;
+      if (replyTo) {
         if (senderById.get(replyTo.id) === authorId && replyTo.name !== name) {
-          update = { ...update, replyTo: JSON.stringify({ ...replyTo, name }) };
+          update = {
+            ...update,
+            replyTo: serializeMessageMetadata({ ...replyTo, name }, metadata.reactions),
+          };
         }
-      } catch (error) {
-        console.error(`Invalid replyTo JSON in message ${row.$id}:`, error);
       }
     }
     if (update) await updateRow(row.$id, update);
@@ -955,10 +1005,89 @@ function createPrivateRoomMessage(data, client) {
       name: reply.name,
       text: reply.text,
     } : null,
+    _reactions: { star: [], heart: [] },
   };
   startPrivateRoomTimer(room);
   room.messages.push(message);
   return message;
+}
+
+async function toggleMessageReaction(client, messageId, reactionType) {
+  return withMessageMutationLock(messageId, async () => {
+    if (client.roomId === "main") {
+      let row;
+      try {
+        row = await tables.getRow({
+          databaseId: appwriteConfig.databaseId,
+          tableId: appwriteConfig.tableId,
+          rowId: messageId,
+        });
+      } catch (error) {
+        if (isNotFound(error)) throw new Error("メッセージが見つかりません。");
+        throw error;
+      }
+      if (row.senderId === "system_keepalive") throw new Error("このメッセージにはリアクションできません。");
+      const metadata = parseMessageMetadata(row.replyTo);
+      const voters = metadata.reactions[reactionType];
+      const voterIndex = voters.indexOf(client.id);
+      if (voterIndex === -1) voters.push(client.id);
+      else voters.splice(voterIndex, 1);
+      await updateRow(messageId, {
+        replyTo: serializeMessageMetadata(metadata.replyTo, metadata.reactions),
+      });
+      return { id: messageId, reactions: getReactionCounts(metadata.reactions) };
+    }
+
+    const room = privateRooms.get(client.roomId);
+    const message = room?.messages.find((candidate) => candidate.id === messageId);
+    if (!message) throw new Error("メッセージが見つかりません。");
+    const voters = message._reactions[reactionType];
+    const voterIndex = voters.indexOf(client.id);
+    if (voterIndex === -1) voters.push(client.id);
+    else voters.splice(voterIndex, 1);
+    message.reactions = getReactionCounts(message._reactions);
+    return { id: messageId, reactions: message.reactions };
+  });
+}
+
+async function editMessageText(client, messageId, text) {
+  const normalizedText = typeof text === "string" ? text.trim().slice(0, 4000) : "";
+  if (!normalizedText) throw new Error("編集後のメッセージを入力してください。");
+  if (containsForbiddenWord(normalizedText)) {
+    throw new Error("禁止ワードが含まれているため保存できません。");
+  }
+  return withMessageMutationLock(messageId, async () => {
+    if (client.roomId === "main") {
+      let row;
+      try {
+        row = await tables.getRow({
+          databaseId: appwriteConfig.databaseId,
+          tableId: appwriteConfig.tableId,
+          rowId: messageId,
+        });
+      } catch (error) {
+        if (isNotFound(error)) throw new Error("メッセージが見つかりません。");
+        throw error;
+      }
+      if (row.senderId === "system_keepalive" || (!row.fileId && !row.text)) {
+        throw new Error("このメッセージは編集できません。");
+      }
+      if (row.senderId !== client.id && !client.isAdmin) {
+        throw new Error("投稿者または管理者だけが編集できます。");
+      }
+      await updateRow(messageId, { text: normalizedText });
+      return { id: messageId, text: normalizedText };
+    }
+
+    const room = privateRooms.get(client.roomId);
+    const message = room?.messages.find((candidate) => candidate.id === messageId);
+    if (!message) throw new Error("メッセージが見つかりません。");
+    if (message.authorId !== client.id && !client.isAdmin) {
+      throw new Error("投稿者または管理者だけが編集できます。");
+    }
+    message.text = normalizedText;
+    return { id: messageId, text: normalizedText };
+  });
 }
 
 async function deleteMessage(messageId, client) {
@@ -1519,8 +1648,29 @@ wss.on("connection", (socket, request) => {
           pinnedMessageId = message.id;
           message.isPinned = true;
         }
-        broadcastToRoom(client.roomId, { type: "message", message });
+        const visibleMessage = client.roomId === "main" ? message : publicPrivateRoomMessage(message);
+        broadcastToRoom(client.roomId, { type: "message", message: visibleMessage });
         if (message.isPinned) broadcastToRoom(client.roomId, { type: "pinned-message", id: pinnedMessageId });
+        return;
+      }
+
+      if (data.type === "message-reaction") {
+        if (typeof data.id !== "string" || !["star", "heart"].includes(data.reaction)) {
+          sendError(socket, "リアクションの指定が正しくありません。");
+          return;
+        }
+        const result = await toggleMessageReaction(client, data.id, data.reaction);
+        broadcastToRoom(client.roomId, { type: "reaction-update", ...result });
+        return;
+      }
+
+      if (data.type === "message-edit") {
+        if (typeof data.id !== "string" || typeof data.text !== "string") {
+          sendError(socket, "編集内容が正しくありません。");
+          return;
+        }
+        const result = await editMessageText(client, data.id, data.text);
+        broadcastToRoom(client.roomId, { type: "message-edited", ...result });
         return;
       }
 

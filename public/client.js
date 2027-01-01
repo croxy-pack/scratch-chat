@@ -703,6 +703,10 @@ async function handleSocketMessage({ data }) {
     }
     renderMessage(packet.message);
     if (packet.message.isPinned) updatePinnedMessage(packet.message.id);
+  } else if (packet.type === "reaction-update") {
+    updateMessageReactions(packet.id, packet.reactions);
+  } else if (packet.type === "message-edited") {
+    applyMessageTextEdit(packet.id, packet.text);
   } else if (packet.type === "delete") {
     document.querySelector(`[data-message-id="${CSS.escape(packet.id)}"]`)?.remove();
     if (pinnedMessageId === packet.id) updatePinnedMessage(null);
@@ -828,6 +832,9 @@ async function handleSocketMessage({ data }) {
       status.textContent = "画面共有の接続に失敗しました";
     }
   } else if (packet.type === "error") {
+    messagesEl.querySelectorAll(".message-edit-form button").forEach((button) => {
+      button.disabled = false;
+    });
     if (privateRoomEntryPending) {
       privateRoomEntryPending = false;
       roomEntrySubmitButton.disabled = false;
@@ -1137,6 +1144,7 @@ function renderMessage(message) {
   }
   article.append(bubble);
 
+  article.append(createReactionControls(message));
   const actions = document.createElement("div");
   actions.className = "message-actions";
   const replyButton = document.createElement("button");
@@ -1144,10 +1152,107 @@ function renderMessage(message) {
   replyButton.textContent = "返信";
   replyButton.addEventListener("click", () => setReply(message));
   actions.append(replyButton);
-  if (message.authorId === myId || isAdmin) actions.append(createDeleteButton(message.id));
+  if (message.authorId === myId || isAdmin) {
+    if (message.text) actions.append(createEditButton(message.id, article));
+    actions.append(createDeleteButton(message.id));
+  }
   article.append(actions);
   messagesEl.append(article);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function createReactionControls(message) {
+  const controls = document.createElement("div");
+  controls.className = "message-reactions";
+  for (const [reaction, emoji] of [["star", "⭐️"], ["heart", "❤️"]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.reaction = reaction;
+    button.setAttribute("aria-label", `${emoji} リアクション`);
+    const icon = document.createElement("span");
+    icon.textContent = emoji;
+    const count = document.createElement("span");
+    count.className = "reaction-count";
+    count.textContent = String(message.reactions?.[reaction] || 0);
+    button.append(icon, count);
+    button.addEventListener("click", () => {
+      send({ type: "message-reaction", id: message.id, reaction });
+    });
+    controls.append(button);
+  }
+  return controls;
+}
+
+function updateMessageReactions(messageId, reactions) {
+  const article = messagesEl.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+  if (!article) return;
+  for (const reaction of ["star", "heart"]) {
+    const count = article.querySelector(`[data-reaction="${reaction}"] .reaction-count`);
+    if (count) count.textContent = String(reactions?.[reaction] || 0);
+  }
+}
+
+function createEditButton(messageId, article) {
+  const button = document.createElement("button");
+  button.className = "edit-message";
+  button.type = "button";
+  button.textContent = "編集";
+  button.addEventListener("click", () => beginMessageEdit(messageId, article));
+  return button;
+}
+
+function beginMessageEdit(messageId, article) {
+  if (article.querySelector(".message-edit-form")) return;
+  const body = article.querySelector(".message-text");
+  if (!body) return;
+
+  const originalText = body.textContent || "";
+  const form = document.createElement("form");
+  form.className = "message-edit-form";
+  const input = document.createElement("textarea");
+  input.maxLength = 4000;
+  input.value = originalText;
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.textContent = "保存";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "キャンセル";
+  cancel.addEventListener("click", () => applyMessageTextEdit(messageId, originalText));
+  form.append(input, save, cancel);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!input.value.trim()) {
+      status.textContent = "編集後のメッセージを入力してください";
+      input.focus();
+      return;
+    }
+    if (send({ type: "message-edit", id: messageId, text: input.value })) {
+      save.disabled = true;
+      cancel.disabled = true;
+    } else {
+      status.textContent = "接続が切れているため編集できません";
+    }
+  });
+  body.replaceWith(form);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function applyMessageTextEdit(messageId, text) {
+  const article = messagesEl.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+  const bubble = article?.querySelector(".bubble");
+  if (!article || !bubble) return;
+  article.querySelector(".message-edit-form")?.remove();
+  let body = bubble.querySelector(".message-text");
+  if (!body) {
+    body = document.createElement("p");
+    body.className = "message-text";
+    bubble.append(body);
+  }
+  body.replaceChildren();
+  appendTextWithLinks(body, text);
+  if (pinnedMessageId === messageId) updatePinnedMessage();
 }
 
 function createDeleteButton(messageId) {
@@ -1168,6 +1273,13 @@ function updateDeleteButtons() {
       actions.append(createDeleteButton(article.dataset.messageId));
     } else if (!shouldShow && deleteButton) {
       deleteButton.remove();
+    }
+    const editButton = actions.querySelector(".edit-message");
+    const shouldShowEdit = shouldShow && Boolean(article.querySelector(".message-text"));
+    if (shouldShowEdit && !editButton) {
+      actions.append(createEditButton(article.dataset.messageId, article));
+    } else if (!shouldShowEdit && editButton) {
+      editButton.remove();
     }
   });
 }
