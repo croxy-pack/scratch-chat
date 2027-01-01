@@ -82,6 +82,7 @@ header {
   flex: 0 0 calc(58px + env(safe-area-inset-top));
   align-items: center;
   justify-content: space-between;
+  column-gap: 12px;
   padding: env(safe-area-inset-top) max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left));
   border-bottom: 1px solid #f0f0f0;
   background: #fffae8;
@@ -116,6 +117,82 @@ header {
 .header-right { display: flex; flex: 0 0 auto; align-items: center; gap: 14px; }
 .connection-info { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
 #room-label { color: #555; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.scratch-user-search {
+  position: relative;
+  z-index: 2;
+  flex: 0 1 250px;
+  min-width: 150px;
+}
+#scratch-user-search-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #a98ae8;
+  border-radius: 18px;
+  outline: 0;
+  color: #35245c;
+  background: #f2eaff;
+  font: inherit;
+  font-size: 13px;
+}
+#scratch-user-search-input:focus {
+  border-color: #7445c4;
+  box-shadow: 0 0 0 3px #7445c433;
+}
+.scratch-user-search-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  max-height: min(320px, 60vh);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid #e4dcf2;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px #24143b2b;
+}
+.scratch-user-search-results[hidden] { display: none; }
+.scratch-user-search-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  color: #35245c;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.scratch-user-search-option:hover, .scratch-user-search-option:focus-visible {
+  outline: 0;
+  background: #f2eaff;
+}
+.scratch-user-search-option img {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #eee;
+}
+.scratch-user-search-message {
+  margin: 0;
+  padding: 10px;
+  color: #6a5b7d;
+  font-size: 12px;
+}
 .room-action {
   padding: 6px 9px;
   border: 1px solid #e8ddbd;
@@ -199,12 +276,12 @@ header {
 #status.connected::before { background: #a3d900; }
 #status.disconnected::before { background: #e5484d; }
 #lock-indicator {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  position: static;
+  flex: 0 0 auto;
   color: #e00000;
   font-size: 15px;
   font-weight: 700;
+  white-space: nowrap;
 }
 #lock-screen {
   position: fixed;
@@ -947,16 +1024,19 @@ label.icon-button input {
 
 @media (max-width: 560px) {
   header {
-    flex-basis: calc(96px + env(safe-area-inset-top));
+    flex-basis: calc(120px + env(safe-area-inset-top));
     flex-wrap: wrap;
     align-content: center;
     justify-content: center;
+    column-gap: 8px;
     padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     row-gap: 4px;
   }
   .header-left, .header-right { flex: 0 0 100%; justify-content: center; }
   .header-left { gap: 8px; }
   .header-right { gap: 8px; }
+  .scratch-user-search { flex: 1 1 180px; min-width: 0; }
+  #scratch-user-search-input { height: 32px; }
   .bug-report-link { padding: 5px 7px; font-size: 11px; }
   #chat {
     padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));

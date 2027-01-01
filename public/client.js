@@ -1,6 +1,9 @@
 const status = document.querySelector("#status");
 const participantCount = document.querySelector("#participant-count");
 const roomLabel = document.querySelector("#room-label");
+const scratchUserSearch = document.querySelector("#scratch-user-search");
+const scratchUserSearchInput = document.querySelector("#scratch-user-search-input");
+const scratchUserSearchResults = document.querySelector("#scratch-user-search-results");
 const roomReturnMainButton = document.querySelector("#room-return-main");
 const roomEntryDialog = document.querySelector("#room-entry-dialog");
 const roomEntryTitle = document.querySelector("#room-entry-title");
@@ -92,6 +95,86 @@ const pinnedMessage = document.querySelector("#pinned-message");
 const shareButton = document.querySelector("#share");
 const colorSwatches = document.querySelectorAll(".color-swatch");
 const displayName = document.querySelector("#display-name");
+
+let scratchSearchTimer;
+let scratchSearchController;
+
+function closeScratchUserSearch() {
+  clearTimeout(scratchSearchTimer);
+  scratchSearchController?.abort();
+  scratchUserSearchResults.hidden = true;
+  scratchUserSearchInput.setAttribute("aria-expanded", "false");
+}
+
+function showScratchUserSearchMessage(message) {
+  const paragraph = document.createElement("p");
+  paragraph.className = "scratch-user-search-message";
+  paragraph.setAttribute("role", "status");
+  paragraph.textContent = message;
+  scratchUserSearchResults.replaceChildren(paragraph);
+  scratchUserSearchResults.hidden = false;
+  scratchUserSearchInput.setAttribute("aria-expanded", "true");
+}
+
+function renderScratchUserSearchResults(users) {
+  scratchUserSearchResults.replaceChildren();
+  for (const user of users) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "scratch-user-search-option";
+    option.setAttribute("role", "option");
+    const avatar = document.createElement("img");
+    avatar.src = user.avatar;
+    avatar.alt = "";
+    const name = document.createElement("span");
+    name.textContent = user.username;
+    option.append(avatar, name);
+    option.addEventListener("click", () => {
+      window.open(`https://scratch.mit.edu/users/${encodeURIComponent(user.username)}/`, "_blank", "noopener,noreferrer");
+      closeScratchUserSearch();
+      scratchUserSearchInput.value = "";
+    });
+    scratchUserSearchResults.append(option);
+  }
+  if (users.length === 0) {
+    showScratchUserSearchMessage("ユーザーが見つかりませんでした");
+    return;
+  }
+  scratchUserSearchResults.hidden = false;
+  scratchUserSearchInput.setAttribute("aria-expanded", "true");
+}
+
+scratchUserSearchInput.addEventListener("input", () => {
+  clearTimeout(scratchSearchTimer);
+  scratchSearchController?.abort();
+  const query = scratchUserSearchInput.value.trim();
+  if (query.length < 2) {
+    closeScratchUserSearch();
+    return;
+  }
+  showScratchUserSearchMessage("検索中…");
+  scratchSearchTimer = setTimeout(async () => {
+    const controller = new AbortController();
+    scratchSearchController = controller;
+    try {
+      const response = await fetch(`/scratch-profile-check?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Scratchユーザーを検索できませんでした");
+      if (scratchUserSearchInput.value.trim() === query) renderScratchUserSearchResults(result.users);
+    } catch (error) {
+      if (error.name === "AbortError" || scratchUserSearchInput.value.trim() !== query) return;
+      showScratchUserSearchMessage(error.message || "Scratchユーザーを検索できませんでした");
+    }
+  }, 250);
+});
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  if (!scratchUserSearch.contains(event.target)) closeScratchUserSearch();
+});
+scratchUserSearchInput.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeScratchUserSearch();
+});
 
 const nameParts = ["あお", "ゆき", "はる", "そら", "もも"];
 const displayNameStorageKey = "chat-display-name";

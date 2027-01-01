@@ -30,6 +30,13 @@
           <button id="study-reset" class="bug-report-link" type="button">リセット</button>
         </div>
         <span id="lock-indicator" hidden>ロック中</span>
+        <div id="scratch-user-search" class="scratch-user-search">
+          <label class="visually-hidden" for="scratch-user-search-input">Scratchユーザーを検索</label>
+          <input id="scratch-user-search-input" type="search" autocomplete="off" spellcheck="false"
+            aria-label="Scratchユーザーを検索" aria-autocomplete="list" aria-controls="scratch-user-search-results"
+            aria-expanded="false" placeholder="Scratchユーザーを検索">
+          <div id="scratch-user-search-results" class="scratch-user-search-results" role="listbox" hidden></div>
+        </div>
         <div class="header-right">
           <div class="connection-info">
             <span id="status" class="connecting" role="status">接続中</span>

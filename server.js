@@ -248,6 +248,58 @@ const server = http.createServer((request, response) => {
     void handleUploadRequest(request, response, pathname);
     return;
   }
+  if (pathname === "/scratch-profile-check") {
+    if (request.method !== "GET") {
+      sendJson(response, 405, { message: "このプロフィール確認はGETのみ対応しています。" });
+      request.resume();
+      return;
+    }
+    const query = new URL(request.url, "http://localhost").searchParams.get("q")?.trim() || "";
+    if (query.length < 2 || query.length > 20 || !/^[A-Za-z0-9_-]+$/.test(query)) {
+      sendJson(response, 400, { message: "Scratchユーザー名を2〜20文字で入力してください。" });
+      return;
+    }
+    const profileUrl = `https://scratch.mit.edu/users/${encodeURIComponent(query)}/`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    void fetch(profileUrl, {
+      headers: { Accept: "text/html" },
+      signal: controller.signal,
+    }).then(async (upstream) => {
+      if (upstream.status === 404) {
+        sendJson(response, 200, { users: [] });
+        return;
+      }
+      if (!upstream.ok) {
+        console.error(`Scratch profile check returned HTTP ${upstream.status}.`);
+        sendJson(response, 502, { message: "Scratchのプロフィールを確認できませんでした。" });
+        return;
+      }
+      const html = await upstream.text();
+      const profileModel = html.match(/Scratch\.INIT_DATA\.PROFILE\s*=\s*\{\s*model\s*:\s*\{([\s\S]*?)\}\s*,/)?.[1];
+      const username = profileModel?.match(/\busername\s*:\s*(['"])([A-Za-z0-9_-]{1,20})\1/)?.[2];
+      const thumbnail = profileModel?.match(/\bthumbnail_url\s*:\s*(['"])(\/\/cdn2\.scratch\.mit\.edu\/[^'"]+|https:\/\/cdn2\.scratch\.mit\.edu\/[^'"]+)\1/)?.[2];
+      if (!username || !thumbnail) {
+        console.error("Scratch profile page did not contain the expected profile data.");
+        sendJson(response, 502, { message: "Scratchのプロフィール情報を読み取れませんでした。" });
+        return;
+      }
+      sendJson(response, 200, {
+        users: [{
+          username,
+          avatar: thumbnail.startsWith("//") ? `https:${thumbnail}` : thumbnail,
+        }],
+      });
+    }).catch((error) => {
+      if (error.name === "AbortError") {
+        sendJson(response, 504, { message: "Scratchのプロフィール確認がタイムアウトしました。" });
+        return;
+      }
+      console.error("Scratch profile check failed:", error);
+      sendJson(response, 502, { message: "Scratchのプロフィールを確認できませんでした。" });
+    }).finally(() => clearTimeout(timeout));
+    return;
+  }
   if (request.method === "GET" && pathname === "/ping") {
     response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end("OK");
     return;
